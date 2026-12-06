@@ -1,20 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { buttonBase, buttonStyles } from "@/components/ui";
 import { appChain, explorerAddress } from "@/config/chains";
 import { deployment } from "@/config/contracts";
-import { ChequeStage } from "./ChequeStage";
-
-const STEPS = [
-  ["The client funds the deal", "The whole budget, in USDC or EURC, is locked before any work starts. Name a freelancer you already know, or post it as an open job."],
-  ["Freelancers apply, the client hires", "On an open job, freelancers send a short proposal letter. The client reads them and hires one. Only that freelancer can deliver."],
-  ["The freelancer delivers", "Each milestone is submitted with a link to the work."],
-  ["The milestone is paid", "When the client approves, that milestone is paid out in under a second. If the client does not answer within the review period, the freelancer can claim it."],
-  ["Disagreements are split fairly", "Either side can open a dispute. A neutral arbiter decides what share goes to each side."],
-];
+import { DealFilm } from "./DealFilm";
 
 // What the contract lets each side do, moment by moment. Every line maps to a contract function.
 const SIDES = [
@@ -36,121 +27,32 @@ const SIDES = [
 ];
 
 export function Landing() {
-  const page = useRef<HTMLDivElement>(null);
-  const stageSlot = useRef<HTMLDivElement>(null);
-  const steps = useRef<(HTMLLIElement | null)[]>([]);
-  const [active, setActive] = useState(0);
-
-  /** Which step sits on the reading line, as a fraction: 0 is step one, 4 is step five. */
-  const getProgress = useCallback(() => {
-    const els = steps.current;
-    const vh = window.innerHeight;
-    let focus = vh * 0.5;
-    if (!window.matchMedia("(min-width: 1024px)").matches) {
-      // On a phone the cheque is pinned on top, so the reading line sits in what is left below it.
-      const pinned = stageSlot.current?.firstElementChild?.getBoundingClientRect().bottom ?? 0;
-      focus = pinned + (vh - pinned) * 0.42;
-    }
-    let prev: number | undefined;
-    for (let i = 0; i < els.length; i++) {
-      const r = els[i]?.getBoundingClientRect();
-      if (!r) return 0;
-      const c = r.top + r.height / 2;
-      if (focus <= c) return prev === undefined ? 0 : i - 1 + (focus - prev) / (c - prev);
-      prev = c;
-    }
-    return els.length - 1;
-  }, []);
-
-  useEffect(() => {
-    let raf = 0;
-    const update = () => {
-      raf = 0;
-      setActive(Math.round(getProgress()));
-    };
-    const onScroll = () => {
-      if (!raf) raf = requestAnimationFrame(update);
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
-    onScroll();
-
-    // The pinned cheque sits just under the site header, whose height changes with the demo bar.
-    const header = document.querySelector("header");
-    const measure = () => page.current?.style.setProperty("--hdr", `${header?.offsetHeight ?? 60}px`);
-    const watch = new ResizeObserver(measure);
-    if (header) watch.observe(header);
-    measure();
-
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-      watch.disconnect();
-    };
-  }, [getProgress]);
-
   const explorer = deployment ? explorerAddress(deployment.escrow) : undefined;
 
   return (
-    <div ref={page} className="space-y-20 lg:space-y-28">
-      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:gap-x-12">
-        <section className="pb-8 lg:col-start-1 lg:row-start-1 lg:flex lg:min-h-[calc(100svh-var(--hdr,3.75rem)-5rem)] lg:flex-col lg:justify-center lg:pb-16">
-          <h1 className="max-w-[14ch] text-[2.5rem] leading-[1.05] font-bold tracking-[-0.03em] text-balance sm:text-6xl lg:text-[4rem]">
+    <div className="space-y-20 lg:space-y-28">
+      <div>
+        <section className="lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-end lg:gap-x-12">
+          <h1 className="text-[2.25rem] leading-[1.06] font-bold tracking-[-0.03em] text-balance sm:text-5xl lg:text-[3.25rem]">
             Pay for freelance work one milestone at a time.
           </h1>
-          <p className="mt-6 max-w-[46ch] text-base leading-relaxed text-ink-2 sm:text-lg">
-            The client locks the full budget before work starts. Each milestone is paid out the moment it is approved, in
-            USDC or EURC. No bank transfers across borders, no waiting days to be paid.
-          </p>
-          <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Link href="/deals/new" className={`${buttonBase} ${buttonStyles.primary}`}>
-              Create a deal
-            </Link>
-            <Link href="/jobs" className={`${buttonBase} ${buttonStyles.ghost}`}>
-              Find work
-            </Link>
+          <div className="mt-4 lg:mt-0">
+            <p className="max-w-[52ch] leading-relaxed text-ink-2">
+              The client locks the full budget before work starts. Each milestone is paid out the moment it is approved, in
+              USDC or EURC. No bank transfers across borders, no waiting days to be paid.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <Link href="/deals/new" className={`${buttonBase} ${buttonStyles.primary}`}>
+                Create a deal
+              </Link>
+              <Link href="/jobs" className={`${buttonBase} ${buttonStyles.ghost}`}>
+                Find work
+              </Link>
+            </div>
           </div>
         </section>
 
-        <div ref={stageSlot} className="contents">
-          <ChequeStage getProgress={getProgress} className="lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start" />
-        </div>
-
-        <section aria-labelledby="how" className="pt-10 lg:col-start-1 lg:row-start-2 lg:pt-0 lg:pb-[30svh] motion-reduce:pb-0!">
-          <h2 id="how" className="text-2xl font-bold tracking-tight sm:text-3xl">
-            How a deal works
-          </h2>
-          <ol className="mt-2">
-            {STEPS.map(([title, body], i) => {
-              const on = i === active;
-              return (
-                <li
-                  key={title}
-                  ref={(el) => {
-                    steps.current[i] = el;
-                  }}
-                  aria-current={on ? "step" : undefined}
-                  className="flex min-h-[30svh] items-center lg:min-h-[44svh] motion-reduce:min-h-0! motion-reduce:py-2"
-                >
-                  <div
-                    className={`flex w-full gap-4 rounded-md border p-5 transition-colors duration-300 ease-out ${on ? "border-rule bg-sheet" : "border-transparent"}`}
-                  >
-                    <span
-                      className={`figures grid h-7 w-7 shrink-0 place-items-center rounded-sm border text-sm font-bold transition-colors duration-300 ease-out ${on ? "border-green bg-green text-sheet" : "border-green/40 bg-tint-2 text-green-deep"}`}
-                    >
-                      {i + 1}
-                    </span>
-                    <div>
-                      <h3 className="text-lg leading-snug font-semibold">{title}</h3>
-                      <p className="mt-1.5 max-w-[48ch] leading-relaxed text-ink-2">{body}</p>
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-        </section>
+        <DealFilm className="mt-4 lg:mt-2" />
       </div>
 
       <section aria-labelledby="sides">
