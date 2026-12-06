@@ -455,16 +455,16 @@ export function createChequeScene(
   };
 
   // Paid stubs land in a row under the cheque; the returned share goes back to the client's side.
-  const p1 = makePiece(0, 0, STUB_W, [-0.15, -1.3], -0.1, 0);
-  const p2 = makePiece(1, 0, STUB_W, [0.95, -1.22], 0.07, 1);
-  const p3a = makePiece(2, 0, SPLIT, [1.85, -1.33], -0.06, 2);
-  const p3b = makePiece(2, SPLIT, STUB_W, [-1.8, -1.28], 0.12, 3);
+  const p1 = makePiece(0, 0, STUB_W, [-0.15, -1.02], -0.1, 0);
+  const p2 = makePiece(1, 0, STUB_W, [0.95, -0.94], 0.07, 1);
+  const p3a = makePiece(2, 0, SPLIT, [1.85, -1.05], -0.06, 2);
+  const p3b = makePiece(2, SPLIT, STUB_W, [-1.8, -1.0], 0.12, 3);
 
   const caption = (text: string, x: number) => {
     const art = sheet(1.7, 0.24);
     drawCaption(art, fonts, text);
     const m = new THREE.Mesh(plane(1.7, 0.24), basic({ map: texture(art.canvas), transparent: true, depthWrite: false, opacity: 0 }));
-    m.position.set(x, -1.86, 0.004);
+    m.position.set(x, -1.58, 0.004);
     scene.add(m);
     return m;
   };
@@ -606,8 +606,8 @@ export function createChequeScene(
 
     // Close on the cheque while it is whole; pull back to the desk once stubs start to land.
     const wide = ss(t, 1.9, 2.6);
-    const cy = lerp(0.72, -0.1, wide);
-    const halfH = lerp(1.22, 2.08, wide);
+    const cy = lerp(0.72, 0.02, wide);
+    const halfH = lerp(1.22, 1.93, wide);
     // A phone gives the cheque the full screen width, so it can sit closer to the edges.
     const halfW = lerp(2.3, 2.42, clamp01((width - 480) / 300));
     // Fit the subject into the canvas minus the strip below the fold, and centre it there.
