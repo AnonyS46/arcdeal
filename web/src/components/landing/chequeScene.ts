@@ -355,11 +355,16 @@ type Piece = {
   tex: THREE.CanvasTexture;
 };
 
+/**
+ * `getCut` reports how many CSS px at the bottom of the canvas are below the fold, so the
+ * cheque is framed in the part of the stage that is actually on screen.
+ */
 export function createChequeScene(
   canvas: HTMLCanvasElement,
   fonts: Fonts,
   getProgress: () => number,
   onState: (state: SceneState) => void,
+  getCut: () => number = () => 0,
 ): ChequeScene {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.setClearColor(0x000000, 0);
@@ -516,6 +521,7 @@ export function createChequeScene(
   let pointerY = 0;
   let tiltX = 0;
   let tiltY = 0;
+  let cut = Number.NaN;
   let bodyKey = "";
   let stateKey = "";
   const looks = ["", "", ""];
@@ -602,11 +608,15 @@ export function createChequeScene(
     const wide = ss(t, 1.9, 2.6);
     const cy = lerp(0.72, -0.1, wide);
     const halfH = lerp(1.22, 2.08, wide);
-    const halfW = 2.42;
-    const aspect = width / height;
-    const dist = Math.max(halfH / tanHalf, halfW / (tanHalf * aspect));
-    camera.position.set(0, cy, dist);
-    camera.lookAt(0, cy, 0);
+    // A phone gives the cheque the full screen width, so it can sit closer to the edges.
+    const halfW = lerp(2.3, 2.42, clamp01((width - 480) / 300));
+    // Fit the subject into the canvas minus the strip below the fold, and centre it there.
+    const cutNow = Math.min(height * 0.55, Math.max(0, getCut()));
+    cut = Number.isNaN(cut) ? cutNow : cut + (cutNow - cut) * (1 - Math.exp(-dt * 14));
+    const dist = (Math.max(halfH / (height - cut), halfW / width) * height) / tanHalf;
+    const eye = cy - (cut * dist * tanHalf) / height;
+    camera.position.set(0, eye, dist);
+    camera.lookAt(0, eye, 0);
 
     renderer.render(scene, camera);
   };
