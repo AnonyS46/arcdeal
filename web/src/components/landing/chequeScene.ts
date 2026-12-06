@@ -408,8 +408,22 @@ export function createChequeScene(
   const backMat = basic({ map: texture(backArt.canvas), side: THREE.BackSide });
 
   const shadowTex = texture(drawShadow());
+  // Where shadows overlap, the darker one wins instead of the two adding up: the sheet and its
+  // attached stubs are one piece of paper, so they must read as one shadow.
+  const shadowMat = () =>
+    basic({
+      map: shadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.2,
+      premultipliedAlpha: true,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.MaxEquation,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneFactor,
+    });
   const shadowFor = (w: number, h: number, order: number) => {
-    const m = new THREE.Mesh(plane(w * 1.3, h * 1.7), basic({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.2 }));
+    const m = new THREE.Mesh(plane(w * 1.3, h * 1.7), shadowMat());
     m.position.z = 0.0005 * order;
     m.renderOrder = -10 + order;
     scene.add(m);
