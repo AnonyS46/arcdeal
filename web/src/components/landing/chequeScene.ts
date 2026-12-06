@@ -187,7 +187,7 @@ function drawBody(s: Sheet, f: Fonts, inked: number, status: string) {
 
   ctx.fillStyle = C.ink;
   ctx.font = `700 15px ${f.sans}`;
-  ctx.fillText("Brand identity, 3 milestones", 14, 46);
+  ctx.fillText("Build on Arc, grow the community", 14, 46);
 
   ctx.fillStyle = C.greenDeep;
   ctx.font = `400 8.5px ${f.sans}`;
@@ -207,7 +207,7 @@ function drawBody(s: Sheet, f: Fonts, inked: number, status: string) {
     ctx.clip();
     ctx.fillStyle = C.ink;
     ctx.font = `600 12px ${f.sans}`;
-    ctx.fillText("Sample freelancer", 14, 84);
+    ctx.fillText("Lecter Vu", 14, 84);
     ctx.restore();
   }
   rule(ctx, 14, 206, 89.5, 0.4);
@@ -217,7 +217,7 @@ function drawBody(s: Sheet, f: Fonts, inked: number, status: string) {
   ctx.fillText("From", 14, 106);
   ctx.fillStyle = C.ink2;
   ctx.font = `400 10.5px ${f.sans}`;
-  ctx.fillText("Sample client", 14, 120);
+  ctx.fillText("Arc / Circle team", 14, 120);
   rule(ctx, 14, 206, 125.5, 0.25);
 
   ctx.fillStyle = "rgb(255 255 255 / 0.9)";

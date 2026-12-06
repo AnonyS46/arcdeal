@@ -24,10 +24,10 @@ const specimen = (
   <ChequeFace
     specimen
     id={42}
-    title="Brand identity, 3 milestones"
+    title="Build on Arc, grow the community"
     status={<span className="text-xs font-semibold text-green-deep">Held in trust</span>}
-    payee={<span>Sample freelancer</span>}
-    payer={<span>Sample client</span>}
+    payee={<span>Lecter Vu</span>}
+    payer={<span>Arc / Circle team</span>}
     total={TOTAL}
     segments={[
       { key: "1", amount: u("400"), state: "cleared" },
