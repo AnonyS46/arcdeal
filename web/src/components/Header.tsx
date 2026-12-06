@@ -7,20 +7,9 @@ import { useAccount } from "wagmi";
 import { appChain } from "@/config/chains";
 import { DevAccounts } from "./DevAccounts";
 import { Icon } from "./Icon";
+import { LogoMark } from "./Logo";
 import { buttonBase, buttonStyles } from "./ui";
 import { WalletButton } from "./WalletButton";
-
-function Mark() {
-  // A cheque with its stub torn along the perforation.
-  return (
-    <svg viewBox="0 0 28 20" className="h-5 w-7" aria-hidden>
-      <rect x="0.75" y="0.75" width="18.5" height="18.5" rx="2" fill="#dce9e2" stroke="#2e6b57" strokeWidth="1.5" />
-      <path d="M4.5 13.5h11M4.5 9.5h6" stroke="#2e6b57" strokeWidth="1.5" strokeLinecap="round" />
-      <path d="M22 1.5v17" stroke="#2e6b57" strokeWidth="1.5" strokeDasharray="1.5 2.5" strokeLinecap="round" />
-      <rect x="24.25" y="0.75" width="3" height="18.5" rx="1" fill="#2e6b57" />
-    </svg>
-  );
-}
 
 function NewDealButton() {
   const path = usePathname();
@@ -58,8 +47,8 @@ export function Header() {
   return (
     <header className="sticky top-0 z-20 border-b border-rule bg-paper/95 supports-[backdrop-filter]:bg-paper/85 supports-[backdrop-filter]:backdrop-blur-sm">
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5">
-        <Link href="/" className="flex min-h-10 items-center gap-2.5 rounded-sm">
-          <Mark />
+        <Link href="/" className="flex min-h-10 items-center gap-2 rounded-sm">
+          <LogoMark className="h-7 w-7" />
           <span className="text-lg font-bold tracking-tight text-green-deep">ArcDeal</span>
           <span className="hidden text-xs text-ink-3 sm:inline">on {appChain.name}</span>
         </Link>
