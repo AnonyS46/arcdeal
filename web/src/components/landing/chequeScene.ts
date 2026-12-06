@@ -305,7 +305,7 @@ function drawStub(s: Sheet, f: Fonts, look: StubLook, name: string, amount: stri
   ctx.fillStyle = onGreen ? C.sheet : look === "settled" ? C.ink : C.greenDeep;
   if (!small) {
     ctx.font = `600 8.5px ${f.sans}`;
-    ctx.fillText(name, pad, 18);
+    ctx.fillText(name, pad, 18, w - 2 * pad);
   }
   ctx.fillStyle = onGreen ? C.sheet : C.ink;
   ctx.font = `700 ${small ? 9.5 : own ? 14 : 17}px ${f.mono}`;
@@ -536,23 +536,23 @@ export function createChequeScene(
     const m3: SceneState["m3"] = t < 3.45 ? "held" : t < 3.85 ? "disputed" : "split";
     if (m1 !== looks[0]) {
       looks[0] = m1;
-      drawStub(p1.art, fonts, m1, "Milestone 1", "400.00");
+      drawStub(p1.art, fonts, m1, "Ship the dApp", "400.00");
       p1.tex.needsUpdate = true;
     }
     if (m2 !== looks[1]) {
       looks[1] = m2;
-      drawStub(p2.art, fonts, m2, "Milestone 2", "500.00");
+      drawStub(p2.art, fonts, m2, "Host meetups", "500.00");
       p2.tex.needsUpdate = true;
     }
     if (m3 !== looks[2]) {
       looks[2] = m3;
       if (m3 === "split") {
-        drawStub(p3a.art, fonts, "settled", "Milestone 3", "180.00", 0, 0, true);
+        drawStub(p3a.art, fonts, "settled", "Run workshops", "180.00", 0, 0, true);
         drawStub(p3b.art, fonts, "returned", "", "120.00", 0, 0, true);
       } else {
         const full = STUB_W * U;
-        drawStub(p3a.art, fonts, m3, "Milestone 3", "300.00", 0, full);
-        drawStub(p3b.art, fonts, m3, "Milestone 3", "300.00", SPLIT * U, full);
+        drawStub(p3a.art, fonts, m3, "Run workshops", "300.00", 0, full);
+        drawStub(p3b.art, fonts, m3, "Run workshops", "300.00", SPLIT * U, full);
       }
       p3a.tex.needsUpdate = p3b.tex.needsUpdate = true;
     }
