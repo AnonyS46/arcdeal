@@ -1,0 +1,69 @@
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { network } from "hardhat";
+import { getAddress, parseUnits } from "viem";
+
+// Official stablecoin addresses — https://docs.arc.io/arc/references/contract-addresses
+const ARC_TOKENS: Record<number, { USDC: `0x${string}`; EURC: `0x${string}` }> = {
+  5042002: {
+    USDC: "0x3600000000000000000000000000000000000000",
+    EURC: "0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a",
+  },
+  5042: {
+    USDC: "0x3600000000000000000000000000000000000000",
+    EURC: "0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1",
+  },
+};
+
+const here = dirname(fileURLToPath(import.meta.url));
+const outFile = resolve(here, "../../web/src/config/deployments.json");
+
+const { viem } = await network.getOrCreate();
+const publicClient = await viem.getPublicClient();
+const [deployer, ...others] = await viem.getWalletClients();
+const chainId = await publicClient.getChainId();
+
+const feeBps = Number(process.env.FEE_BPS ?? 100);
+const feeRecipient = getAddress(process.env.FEE_RECIPIENT ?? deployer.account.address);
+const arbiter = getAddress(process.env.ARBITER ?? deployer.account.address);
+
+console.log(`Chain ${chainId} — deployer ${deployer.account.address}`);
+
+let tokens: { USDC: `0x${string}`; EURC: `0x${string}` };
+if (ARC_TOKENS[chainId]) {
+  tokens = ARC_TOKENS[chainId];
+} else {
+  console.log("Local chain: deploying mock USDC and EURC");
+  const usdc = await viem.deployContract("MockStablecoin", ["USD Coin (mock)", "USDC"]);
+  const eurc = await viem.deployContract("MockStablecoin", ["Euro Coin (mock)", "EURC"]);
+  for (const w of [deployer, ...others.slice(0, 5)]) {
+    await usdc.write.mint([w.account.address, parseUnits("100000", 6)]);
+    await eurc.write.mint([w.account.address, parseUnits("100000", 6)]);
+  }
+  tokens = { USDC: usdc.address, EURC: eurc.address };
+}
+
+const escrow = await viem.deployContract("ArcEscrow", [
+  deployer.account.address,
+  feeRecipient,
+  arbiter,
+  feeBps,
+  [tokens.USDC, tokens.EURC],
+]);
+const blockNumber = await publicClient.getBlockNumber();
+
+console.log(`ArcEscrow deployed at ${escrow.address} (block ${blockNumber})`);
+console.log(`  fee ${feeBps} bps → ${feeRecipient}`);
+console.log(`  default arbiter ${arbiter}`);
+
+const all: Record<string, unknown> = existsSync(outFile) ? JSON.parse(readFileSync(outFile, "utf8")) : {};
+all[String(chainId)] = {
+  escrow: escrow.address,
+  tokens,
+  deployBlock: blockNumber.toString(),
+  deployedAt: new Date().toISOString(),
+};
+mkdirSync(dirname(outFile), { recursive: true });
+writeFileSync(outFile, JSON.stringify(all, null, 2) + "\n");
+console.log(`Wrote ${outFile}`);

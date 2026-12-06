@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web-local",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd web && NEXT_PUBLIC_NETWORK=local npx next dev --port 3100"],
+      "port": 3100
+    }
+  ]
+}

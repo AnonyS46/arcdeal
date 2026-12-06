@@ -1,0 +1,33 @@
+import hardhatToolboxViemPlugin from "@nomicfoundation/hardhat-toolbox-viem";
+import { configVariable, defineConfig } from "hardhat/config";
+
+export default defineConfig({
+  plugins: [hardhatToolboxViemPlugin],
+  solidity: {
+    version: "0.8.34",
+    settings: { optimizer: { enabled: true, runs: 200 }, viaIR: true },
+  },
+  networks: {
+    localhost: {
+      type: "http",
+      chainType: "l1",
+      url: "http://127.0.0.1:8545",
+    },
+    // Arc Testnet — https://docs.arc.io/arc/references/connect-to-arc
+    arcTestnet: {
+      type: "http",
+      chainType: "l1",
+      chainId: 5042002,
+      url: configVariable("ARC_TESTNET_RPC_URL"),
+      accounts: [configVariable("ARC_DEPLOYER_PRIVATE_KEY")],
+    },
+    // Arc Mainnet — only when you are ready to use real USDC
+    arcMainnet: {
+      type: "http",
+      chainType: "l1",
+      chainId: 5042,
+      url: configVariable("ARC_MAINNET_RPC_URL"),
+      accounts: [configVariable("ARC_DEPLOYER_PRIVATE_KEY")],
+    },
+  },
+});

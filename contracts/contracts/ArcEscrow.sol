@@ -1,0 +1,519 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.28;
+
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+
+/// @title ArcEscrow — milestone-based stablecoin escrow for Arc
+/// @notice A client locks USDC/EURC for a list of milestones. The freelancer
+///         accepts, submits work per milestone, and gets paid when the client
+///         approves, when the review window lapses, or when the arbiter rules.
+///         A deal created without a freelancer is an open job: freelancers send
+///         proposals (cover letters), and the client hires one of them.
+/// @dev Uses the ERC-20 interface of stablecoins (6 decimals on Arc). Native
+///      value is never accepted, which sidesteps Arc's native-transfer rules.
+contract ArcEscrow is Ownable, ReentrancyGuard {
+    using SafeERC20 for IERC20;
+
+    // ─────────────────────────────── Types ────────────────────────────────
+
+    enum DealStatus {
+        Open, // funded; waiting for the named freelancer to accept, or (open job) for the client to hire
+        Active, // accepted, work in progress
+        Completed, // every milestone is settled
+        Cancelled // refunded before acceptance
+    }
+
+    enum MilestoneStatus {
+        Pending, // not yet delivered
+        Submitted, // delivered, waiting for review
+        Released, // paid to the freelancer
+        Disputed, // waiting for the arbiter
+        Resolved, // split by the arbiter
+        Refunded // returned to the client
+    }
+
+    struct Deal {
+        address client;
+        address freelancer;
+        address arbiter;
+        address token;
+        uint64 createdAt;
+        uint64 reviewPeriod;
+        uint16 feeBps;
+        DealStatus status;
+        uint256 totalAmount;
+        uint256 releasedAmount;
+        uint256 refundedAmount;
+        string title;
+        string description;
+    }
+
+    struct Proposal {
+        address freelancer;
+        uint64 createdAt;
+        bool withdrawn;
+        string letter;
+    }
+
+    struct Milestone {
+        uint256 amount;
+        uint64 submittedAt;
+        MilestoneStatus status;
+        string description;
+        string deliverable;
+    }
+
+    // ────────────────────────────── Constants ─────────────────────────────
+
+    uint16 public constant MAX_FEE_BPS = 1_000; // 10%
+    uint16 public constant BPS = 10_000;
+    uint256 public constant MAX_MILESTONES = 20;
+    uint64 public constant MIN_REVIEW_PERIOD = 5 minutes;
+    uint64 public constant MAX_REVIEW_PERIOD = 30 days;
+    uint256 public constant MAX_LETTER_BYTES = 4_000;
+    uint256 public constant MAX_PROPOSALS = 100;
+
+    // ─────────────────────────────── Storage ──────────────────────────────
+
+    uint16 public feeBps;
+    address public feeRecipient;
+    address public defaultArbiter;
+    mapping(address => bool) public allowedTokens;
+
+    uint256 public dealCount;
+    mapping(uint256 => Deal) private _deals;
+    mapping(uint256 => Milestone[]) private _milestones;
+    mapping(address => uint256[]) private _clientDeals;
+    mapping(address => uint256[]) private _freelancerDeals;
+    mapping(address => uint256[]) private _arbiterDeals;
+    uint256[] private _jobs; // deals created without a freelancer
+    mapping(uint256 => Proposal[]) private _proposals;
+    mapping(uint256 => mapping(address => bool)) public hasProposed;
+    mapping(address => uint256[]) private _proposalDeals; // jobs a freelancer applied to
+
+    // ─────────────────────────────── Events ───────────────────────────────
+
+    event DealCreated(
+        uint256 indexed dealId,
+        address indexed client,
+        address indexed freelancer,
+        address token,
+        uint256 totalAmount,
+        uint256 milestoneCount
+    );
+    event DealAccepted(uint256 indexed dealId);
+    event ProposalSubmitted(uint256 indexed dealId, uint256 indexed index, address indexed freelancer);
+    event ProposalWithdrawn(uint256 indexed dealId, uint256 indexed index);
+    event FreelancerHired(uint256 indexed dealId, uint256 indexed index, address indexed freelancer);
+    event DealCancelled(uint256 indexed dealId, address indexed by, uint256 refunded);
+    event DealCompleted(uint256 indexed dealId);
+    event MilestoneSubmitted(uint256 indexed dealId, uint256 indexed index, string deliverable);
+    event RevisionRequested(uint256 indexed dealId, uint256 indexed index, string note);
+    event MilestoneReleased(uint256 indexed dealId, uint256 indexed index, uint256 toFreelancer, uint256 fee, bool auto_);
+    event MilestoneRefunded(uint256 indexed dealId, uint256 indexed index, uint256 amount);
+    event DisputeOpened(uint256 indexed dealId, uint256 indexed index, address indexed by, string reason);
+    event DisputeResolved(
+        uint256 indexed dealId, uint256 indexed index, uint16 freelancerBps, uint256 toFreelancer, uint256 toClient
+    );
+    event FeeUpdated(uint16 feeBps);
+    event FeeRecipientUpdated(address feeRecipient);
+    event DefaultArbiterUpdated(address arbiter);
+    event TokenAllowed(address token, bool allowed);
+
+    // ─────────────────────────────── Errors ───────────────────────────────
+
+    error InvalidAddress();
+    error InvalidAmount();
+    error InvalidMilestones();
+    error InvalidReviewPeriod();
+    error InvalidFee();
+    error TokenNotAllowed();
+    error DealNotFound();
+    error NotClient();
+    error NotFreelancer();
+    error NotArbiter();
+    error NotParty();
+    error WrongDealStatus();
+    error WrongMilestoneStatus();
+    error ReviewPeriodNotOver();
+    error NotOpenJob();
+    error AlreadyProposed();
+    error InvalidProposal();
+    error TooManyProposals();
+
+    // ───────────────────────────── Constructor ────────────────────────────
+
+    constructor(address owner_, address feeRecipient_, address defaultArbiter_, uint16 feeBps_, address[] memory tokens)
+        Ownable(owner_)
+    {
+        if (feeRecipient_ == address(0) || defaultArbiter_ == address(0)) revert InvalidAddress();
+        if (feeBps_ > MAX_FEE_BPS) revert InvalidFee();
+        feeRecipient = feeRecipient_;
+        defaultArbiter = defaultArbiter_;
+        feeBps = feeBps_;
+        for (uint256 i; i < tokens.length; ++i) {
+            if (tokens[i] == address(0)) revert InvalidAddress();
+            allowedTokens[tokens[i]] = true;
+            emit TokenAllowed(tokens[i], true);
+        }
+    }
+
+    // ───────────────────────────── Modifiers ──────────────────────────────
+
+    modifier exists(uint256 dealId) {
+        if (dealId == 0 || dealId > dealCount) revert DealNotFound();
+        _;
+    }
+
+    // ─────────────────────────── Deal lifecycle ───────────────────────────
+
+    /// @notice Create and fund a deal. Caller must approve `sum(amounts)` first.
+    /// @param freelancer Pass address(0) to post an open job that freelancers apply to.
+    /// @param arbiter Pass address(0) to use the platform's default arbiter.
+    function createDeal(
+        address freelancer,
+        address token,
+        address arbiter,
+        uint64 reviewPeriod,
+        string calldata title,
+        string calldata description,
+        string[] calldata milestoneDescriptions,
+        uint256[] calldata amounts
+    ) external nonReentrant returns (uint256 dealId) {
+        if (freelancer == msg.sender) revert InvalidAddress();
+        if (!allowedTokens[token]) revert TokenNotAllowed();
+        if (reviewPeriod < MIN_REVIEW_PERIOD || reviewPeriod > MAX_REVIEW_PERIOD) revert InvalidReviewPeriod();
+        uint256 n = amounts.length;
+        if (n == 0 || n > MAX_MILESTONES || n != milestoneDescriptions.length) revert InvalidMilestones();
+
+        address arb = arbiter == address(0) ? defaultArbiter : arbiter;
+        if (arb == msg.sender || (freelancer != address(0) && arb == freelancer)) revert InvalidAddress();
+
+        dealId = ++dealCount;
+        uint256 total;
+        Milestone[] storage ms = _milestones[dealId];
+        for (uint256 i; i < n; ++i) {
+            if (amounts[i] == 0) revert InvalidAmount();
+            total += amounts[i];
+            ms.push(
+                Milestone({
+                    amount: amounts[i],
+                    submittedAt: 0,
+                    status: MilestoneStatus.Pending,
+                    description: milestoneDescriptions[i],
+                    deliverable: ""
+                })
+            );
+        }
+
+        _deals[dealId] = Deal({
+            client: msg.sender,
+            freelancer: freelancer,
+            arbiter: arb,
+            token: token,
+            createdAt: uint64(block.timestamp),
+            reviewPeriod: reviewPeriod,
+            feeBps: feeBps,
+            status: DealStatus.Open,
+            totalAmount: total,
+            releasedAmount: 0,
+            refundedAmount: 0,
+            title: title,
+            description: description
+        });
+
+        _clientDeals[msg.sender].push(dealId);
+        if (freelancer == address(0)) _jobs.push(dealId);
+        else _freelancerDeals[freelancer].push(dealId);
+        _arbiterDeals[arb].push(dealId);
+
+        IERC20(token).safeTransferFrom(msg.sender, address(this), total);
+        emit DealCreated(dealId, msg.sender, freelancer, token, total, n);
+    }
+
+    /// @notice Freelancer accepts the terms; the client can no longer cancel.
+    function acceptDeal(uint256 dealId) external exists(dealId) {
+        Deal storage d = _deals[dealId];
+        if (msg.sender != d.freelancer) revert NotFreelancer();
+        if (d.status != DealStatus.Open) revert WrongDealStatus();
+        d.status = DealStatus.Active;
+        emit DealAccepted(dealId);
+    }
+
+    /// @notice Before acceptance, the client may cancel or the freelancer may decline.
+    ///         Every milestone is refunded to the client.
+    function cancelDeal(uint256 dealId) external nonReentrant exists(dealId) {
+        Deal storage d = _deals[dealId];
+        if (msg.sender != d.client && msg.sender != d.freelancer) revert NotParty();
+        if (d.status != DealStatus.Open) revert WrongDealStatus();
+        d.status = DealStatus.Cancelled;
+
+        Milestone[] storage ms = _milestones[dealId];
+        for (uint256 i; i < ms.length; ++i) {
+            ms[i].status = MilestoneStatus.Refunded;
+        }
+        uint256 amount = d.totalAmount;
+        d.refundedAmount = amount;
+        IERC20(d.token).safeTransfer(d.client, amount);
+        emit DealCancelled(dealId, msg.sender, amount);
+    }
+
+    // ──────────────────────────── Open jobs ───────────────────────────────
+
+    /// @notice Apply to an open job with a cover letter. One proposal per freelancer per job.
+    function submitProposal(uint256 dealId, string calldata letter) external exists(dealId) {
+        Deal storage d = _deals[dealId];
+        if (d.freelancer != address(0) || d.status != DealStatus.Open) revert NotOpenJob();
+        if (msg.sender == d.client || msg.sender == d.arbiter) revert InvalidAddress();
+        if (hasProposed[dealId][msg.sender]) revert AlreadyProposed();
+        uint256 len = bytes(letter).length;
+        if (len == 0 || len > MAX_LETTER_BYTES) revert InvalidProposal();
+        Proposal[] storage ps = _proposals[dealId];
+        if (ps.length >= MAX_PROPOSALS) revert TooManyProposals();
+
+        hasProposed[dealId][msg.sender] = true;
+        _proposalDeals[msg.sender].push(dealId);
+        ps.push(Proposal({freelancer: msg.sender, createdAt: uint64(block.timestamp), withdrawn: false, letter: letter}));
+        emit ProposalSubmitted(dealId, ps.length - 1, msg.sender);
+    }
+
+    /// @notice The freelancer takes back their proposal while the job is still open.
+    function withdrawProposal(uint256 dealId, uint256 index) external exists(dealId) {
+        Deal storage d = _deals[dealId];
+        if (d.freelancer != address(0) || d.status != DealStatus.Open) revert NotOpenJob();
+        Proposal storage p = _proposal(dealId, index);
+        if (msg.sender != p.freelancer) revert NotFreelancer();
+        if (p.withdrawn) revert InvalidProposal();
+        p.withdrawn = true;
+        emit ProposalWithdrawn(dealId, index);
+    }
+
+    /// @notice The client hires the author of a proposal. Work starts at once:
+    ///         by applying, the freelancer already agreed to the posted terms.
+    function hireFreelancer(uint256 dealId, uint256 index) external exists(dealId) {
+        Deal storage d = _deals[dealId];
+        if (msg.sender != d.client) revert NotClient();
+        if (d.freelancer != address(0) || d.status != DealStatus.Open) revert NotOpenJob();
+        Proposal storage p = _proposal(dealId, index);
+        if (p.withdrawn) revert InvalidProposal();
+        d.freelancer = p.freelancer;
+        d.status = DealStatus.Active;
+        _freelancerDeals[p.freelancer].push(dealId);
+        emit FreelancerHired(dealId, index, p.freelancer);
+        emit DealAccepted(dealId);
+    }
+
+    // ───────────────────────── Milestone actions ──────────────────────────
+
+    function submitMilestone(uint256 dealId, uint256 index, string calldata deliverable)
+        external
+        exists(dealId)
+    {
+        Deal storage d = _deals[dealId];
+        if (msg.sender != d.freelancer) revert NotFreelancer();
+        if (d.status != DealStatus.Active) revert WrongDealStatus();
+        Milestone storage m = _milestone(dealId, index);
+        if (m.status != MilestoneStatus.Pending) revert WrongMilestoneStatus();
+        m.status = MilestoneStatus.Submitted;
+        m.submittedAt = uint64(block.timestamp);
+        m.deliverable = deliverable;
+        emit MilestoneSubmitted(dealId, index, deliverable);
+    }
+
+    /// @notice Client sends a submitted milestone back for more work.
+    function requestRevision(uint256 dealId, uint256 index, string calldata note) external exists(dealId) {
+        Deal storage d = _deals[dealId];
+        if (msg.sender != d.client) revert NotClient();
+        if (d.status != DealStatus.Active) revert WrongDealStatus();
+        Milestone storage m = _milestone(dealId, index);
+        if (m.status != MilestoneStatus.Submitted) revert WrongMilestoneStatus();
+        m.status = MilestoneStatus.Pending;
+        m.submittedAt = 0;
+        emit RevisionRequested(dealId, index, note);
+    }
+
+    /// @notice Client approves and pays a milestone (also allowed before submission).
+    function approveMilestone(uint256 dealId, uint256 index) external nonReentrant exists(dealId) {
+        Deal storage d = _deals[dealId];
+        if (msg.sender != d.client) revert NotClient();
+        if (d.status != DealStatus.Active) revert WrongDealStatus();
+        Milestone storage m = _milestone(dealId, index);
+        if (m.status != MilestoneStatus.Pending && m.status != MilestoneStatus.Submitted) {
+            revert WrongMilestoneStatus();
+        }
+        _release(dealId, d, index, m, false);
+    }
+
+    /// @notice Freelancer claims a submitted milestone after the review window lapses.
+    function claimMilestone(uint256 dealId, uint256 index) external nonReentrant exists(dealId) {
+        Deal storage d = _deals[dealId];
+        if (msg.sender != d.freelancer) revert NotFreelancer();
+        if (d.status != DealStatus.Active) revert WrongDealStatus();
+        Milestone storage m = _milestone(dealId, index);
+        if (m.status != MilestoneStatus.Submitted) revert WrongMilestoneStatus();
+        if (block.timestamp < uint256(m.submittedAt) + d.reviewPeriod) revert ReviewPeriodNotOver();
+        _release(dealId, d, index, m, true);
+    }
+
+    /// @notice Freelancer voluntarily returns a milestone's funds to the client.
+    function refundMilestone(uint256 dealId, uint256 index) external nonReentrant exists(dealId) {
+        Deal storage d = _deals[dealId];
+        if (msg.sender != d.freelancer) revert NotFreelancer();
+        if (d.status != DealStatus.Active) revert WrongDealStatus();
+        Milestone storage m = _milestone(dealId, index);
+        if (m.status != MilestoneStatus.Pending && m.status != MilestoneStatus.Submitted) {
+            revert WrongMilestoneStatus();
+        }
+        m.status = MilestoneStatus.Refunded;
+        d.refundedAmount += m.amount;
+        IERC20(d.token).safeTransfer(d.client, m.amount);
+        emit MilestoneRefunded(dealId, index, m.amount);
+        _maybeComplete(dealId, d);
+    }
+
+    /// @notice Either party escalates an unsettled milestone to the arbiter.
+    function openDispute(uint256 dealId, uint256 index, string calldata reason) external exists(dealId) {
+        Deal storage d = _deals[dealId];
+        if (msg.sender != d.client && msg.sender != d.freelancer) revert NotParty();
+        if (d.status != DealStatus.Active) revert WrongDealStatus();
+        Milestone storage m = _milestone(dealId, index);
+        if (m.status != MilestoneStatus.Pending && m.status != MilestoneStatus.Submitted) {
+            revert WrongMilestoneStatus();
+        }
+        m.status = MilestoneStatus.Disputed;
+        emit DisputeOpened(dealId, index, msg.sender, reason);
+    }
+
+    /// @notice Arbiter splits a disputed milestone. The fee applies only to the freelancer's share.
+    /// @param freelancerBps Share for the freelancer in basis points (0–10000).
+    function resolveDispute(uint256 dealId, uint256 index, uint16 freelancerBps)
+        external
+        nonReentrant
+        exists(dealId)
+    {
+        Deal storage d = _deals[dealId];
+        if (msg.sender != d.arbiter) revert NotArbiter();
+        if (freelancerBps > BPS) revert InvalidAmount();
+        Milestone storage m = _milestone(dealId, index);
+        if (m.status != MilestoneStatus.Disputed) revert WrongMilestoneStatus();
+
+        m.status = MilestoneStatus.Resolved;
+        uint256 freelancerGross = (m.amount * freelancerBps) / BPS;
+        uint256 toClient = m.amount - freelancerGross;
+        uint256 fee = (freelancerGross * d.feeBps) / BPS;
+        uint256 toFreelancer = freelancerGross - fee;
+
+        d.releasedAmount += freelancerGross;
+        d.refundedAmount += toClient;
+
+        IERC20 token = IERC20(d.token);
+        if (toFreelancer > 0) token.safeTransfer(d.freelancer, toFreelancer);
+        if (fee > 0) token.safeTransfer(feeRecipient, fee);
+        if (toClient > 0) token.safeTransfer(d.client, toClient);
+
+        emit DisputeResolved(dealId, index, freelancerBps, toFreelancer, toClient);
+        _maybeComplete(dealId, d);
+    }
+
+    // ────────────────────────────── Internals ─────────────────────────────
+
+    function _milestone(uint256 dealId, uint256 index) private view returns (Milestone storage) {
+        Milestone[] storage ms = _milestones[dealId];
+        if (index >= ms.length) revert InvalidMilestones();
+        return ms[index];
+    }
+
+    function _proposal(uint256 dealId, uint256 index) private view returns (Proposal storage) {
+        Proposal[] storage ps = _proposals[dealId];
+        if (index >= ps.length) revert InvalidProposal();
+        return ps[index];
+    }
+
+    function _release(uint256 dealId, Deal storage d, uint256 index, Milestone storage m, bool auto_) private {
+        m.status = MilestoneStatus.Released;
+        uint256 fee = (m.amount * d.feeBps) / BPS;
+        uint256 toFreelancer = m.amount - fee;
+        d.releasedAmount += m.amount;
+
+        IERC20 token = IERC20(d.token);
+        token.safeTransfer(d.freelancer, toFreelancer);
+        if (fee > 0) token.safeTransfer(feeRecipient, fee);
+
+        emit MilestoneReleased(dealId, index, toFreelancer, fee, auto_);
+        _maybeComplete(dealId, d);
+    }
+
+    function _maybeComplete(uint256 dealId, Deal storage d) private {
+        if (d.releasedAmount + d.refundedAmount == d.totalAmount) {
+            d.status = DealStatus.Completed;
+            emit DealCompleted(dealId);
+        }
+    }
+
+    // ──────────────────────────────── Views ───────────────────────────────
+
+    function getDeal(uint256 dealId) external view exists(dealId) returns (Deal memory) {
+        return _deals[dealId];
+    }
+
+    function getMilestones(uint256 dealId) external view exists(dealId) returns (Milestone[] memory) {
+        return _milestones[dealId];
+    }
+
+    function getClientDeals(address user) external view returns (uint256[] memory) {
+        return _clientDeals[user];
+    }
+
+    function getFreelancerDeals(address user) external view returns (uint256[] memory) {
+        return _freelancerDeals[user];
+    }
+
+    function getArbiterDeals(address user) external view returns (uint256[] memory) {
+        return _arbiterDeals[user];
+    }
+
+    /// @notice Every deal ever posted as an open job (filter by status for the ones still hiring).
+    function getJobs() external view returns (uint256[] memory) {
+        return _jobs;
+    }
+
+    function getProposals(uint256 dealId) external view exists(dealId) returns (Proposal[] memory) {
+        return _proposals[dealId];
+    }
+
+    /// @notice Jobs this freelancer has applied to.
+    function getProposalDeals(address user) external view returns (uint256[] memory) {
+        return _proposalDeals[user];
+    }
+
+    // ──────────────────────────────── Admin ───────────────────────────────
+
+    /// @notice Applies to deals created after the change; existing deals keep their fee.
+    function setFeeBps(uint16 newFeeBps) external onlyOwner {
+        if (newFeeBps > MAX_FEE_BPS) revert InvalidFee();
+        feeBps = newFeeBps;
+        emit FeeUpdated(newFeeBps);
+    }
+
+    function setFeeRecipient(address newRecipient) external onlyOwner {
+        if (newRecipient == address(0)) revert InvalidAddress();
+        feeRecipient = newRecipient;
+        emit FeeRecipientUpdated(newRecipient);
+    }
+
+    /// @notice Applies to deals created after the change.
+    function setDefaultArbiter(address newArbiter) external onlyOwner {
+        if (newArbiter == address(0)) revert InvalidAddress();
+        defaultArbiter = newArbiter;
+        emit DefaultArbiterUpdated(newArbiter);
+    }
+
+    function setTokenAllowed(address token, bool allowed) external onlyOwner {
+        if (token == address(0)) revert InvalidAddress();
+        allowedTokens[token] = allowed;
+        emit TokenAllowed(token, allowed);
+    }
+}

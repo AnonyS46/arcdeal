@@ -1,0 +1,11 @@
+{
+  "31337": {
+    "escrow": "0xe6e340d132b5f46d1e472debcd681b2abc16e57e",
+    "tokens": {
+      "USDC": "0x959922be3caee4b8cd9a407cc3ac1c251c2007b1",
+      "EURC": "0x9a9f2ccfde556a7e9ff0848998aa4a0cfd8863ae"
+    },
+    "deployBlock": "37",
+    "deployedAt": "2026-12-06T17:37:09.353Z"
+  }
+}

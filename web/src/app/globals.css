@@ -1,0 +1,137 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-franklin);
+  --font-mono: var(--font-figures);
+
+  --color-paper: #f7f8f5;
+  --color-sheet: #ffffff;
+  --color-tint: #dce9e2;
+  --color-tint-2: #eef4f0;
+  --color-rule: #c9d6cf;
+  --color-rule-strong: #9fb3a9;
+  --color-green: #2e6b57;
+  --color-green-deep: #1f4d3e;
+  --color-green-soft: #6f9384;
+  --color-ink: #101413;
+  --color-ink-2: #3e4a45;
+  --color-ink-3: #5c6863;
+  --color-vermilion: #b8432f;
+  --color-vermilion-soft: #f6e4df;
+}
+
+:root {
+  color-scheme: light;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-feature-settings: "kern", "liga";
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  caret-color: var(--color-green);
+}
+
+::selection {
+  background: var(--color-tint);
+  color: var(--color-ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-green);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+a {
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-rule-strong) transparent;
+}
+
+/* Money and identifiers: fixed-width figures so columns of amounts line up. */
+.figures {
+  font-family: var(--font-figures), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: -0.01em;
+}
+
+/* Safety-paper guilloche. Used only where money is still held in trust. */
+.guilloche {
+  background-color: var(--color-tint);
+  background-image:
+    repeating-radial-gradient(circle at 0% 120%, transparent 0 7px, rgb(46 107 87 / 0.13) 7px 8px),
+    repeating-radial-gradient(circle at 100% -20%, transparent 0 7px, rgb(46 107 87 / 0.1) 7px 8px);
+}
+
+.guilloche-fine {
+  background-color: var(--color-tint);
+  background-image: repeating-linear-gradient(90deg, rgb(46 107 87 / 0.28) 0 1px, transparent 1px 4px);
+}
+
+/* Hatch direction tells disputed (/) from returned (\) without colour. */
+.hatch-dispute {
+  background-color: var(--color-vermilion-soft);
+  background-image: repeating-linear-gradient(45deg, var(--color-vermilion) 0 1.5px, transparent 1.5px 6px);
+}
+
+.hatch-return {
+  background-color: #eceeec;
+  background-image: repeating-linear-gradient(-45deg, var(--color-ink-3) 0 1.5px, transparent 1.5px 6px);
+}
+
+/* Perforation between stubs. */
+.perforation {
+  height: 2px;
+  background-image: radial-gradient(circle, var(--color-rule-strong) 1px, transparent 1.3px);
+  background-size: 8px 2px;
+  background-repeat: repeat-x;
+}
+
+/* The one authored moment: a milestone clearing is stamped onto its stub. */
+@keyframes stamp-clear {
+  from {
+    opacity: 0;
+    transform: scale(1.18) rotate(-4deg);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(-4deg);
+    filter: blur(0);
+  }
+}
+
+.stamp {
+  transform: rotate(-4deg);
+}
+
+.stamp-enter {
+  animation: stamp-clear 320ms var(--ease-out) both;
+}
+
+@keyframes fill-in {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.bar-fill {
+  transform-origin: left;
+  animation: fill-in 420ms var(--ease-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stamp-enter,
+  .bar-fill {
+    animation: none;
+  }
+}

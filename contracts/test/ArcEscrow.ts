@@ -1,0 +1,364 @@
+import assert from "node:assert/strict";
+import { beforeEach, describe, it } from "node:test";
+import { network } from "hardhat";
+import { getAddress, parseUnits, zeroAddress } from "viem";
+
+const usd = (n: string) => parseUnits(n, 6);
+const HOUR = 3600n;
+
+enum DealStatus { Open, Active, Completed, Cancelled }
+enum MS { Pending, Submitted, Released, Disputed, Resolved, Refunded }
+
+describe("ArcEscrow", async () => {
+  const { viem, networkHelpers } = await network.create();
+  const [owner, client, freelancer, arbiter, treasury, stranger] = await viem.getWalletClients();
+
+  let usdc: Awaited<ReturnType<typeof deploy>>["usdc"];
+  let escrow: Awaited<ReturnType<typeof deploy>>["escrow"];
+
+  async function deploy() {
+    const usdc = await viem.deployContract("MockStablecoin", ["USD Coin", "USDC"]);
+    const escrow = await viem.deployContract("ArcEscrow", [
+      owner.account.address,
+      treasury.account.address,
+      arbiter.account.address,
+      100, // 1% fee
+      [usdc.address],
+    ]);
+    await usdc.write.mint([client.account.address, usd("10000")]);
+    await usdc.write.approve([escrow.address, usd("10000")], { account: client.account });
+    return { usdc, escrow };
+  }
+
+  const bal = (a: `0x${string}`) => usdc.read.balanceOf([a]);
+
+  async function createDeal(amounts = [usd("100"), usd("300")]) {
+    await escrow.write.createDeal(
+      [
+        freelancer.account.address,
+        usdc.address,
+        zeroAddress,
+        24n * HOUR,
+        "Landing page",
+        "Design + build",
+        amounts.map((_, i) => `Milestone ${i + 1}`),
+        amounts,
+      ],
+      { account: client.account },
+    );
+    return await escrow.read.dealCount();
+  }
+
+  beforeEach(async () => {
+    ({ usdc, escrow } = await deploy());
+  });
+
+  it("creates and funds a deal", async () => {
+    const id = await createDeal();
+    const d = await escrow.read.getDeal([id]);
+    assert.equal(d.totalAmount, usd("400"));
+    assert.equal(d.status, DealStatus.Open);
+    assert.equal(getAddress(d.arbiter), getAddress(arbiter.account.address));
+    assert.equal(await bal(escrow.address), usd("400"));
+    assert.deepEqual(await escrow.read.getClientDeals([client.account.address]), [1n]);
+    assert.deepEqual(await escrow.read.getFreelancerDeals([freelancer.account.address]), [1n]);
+  });
+
+  async function postJob(amounts = [usd("100"), usd("300")]) {
+    await escrow.write.createDeal(
+      [zeroAddress, usdc.address, zeroAddress, 24n * HOUR, "Logo", "Need a logo", amounts.map((_, i) => `M${i + 1}`), amounts],
+      { account: client.account },
+    );
+    return await escrow.read.dealCount();
+  }
+
+  describe("open jobs", () => {
+    it("posts a funded job with no freelancer", async () => {
+      const id = await postJob();
+      const d = await escrow.read.getDeal([id]);
+      assert.equal(d.freelancer, zeroAddress);
+      assert.equal(d.status, DealStatus.Open);
+      assert.deepEqual(await escrow.read.getJobs(), [id]);
+      assert.equal(await bal(escrow.address), usd("400"));
+    });
+
+    it("freelancers apply, client hires one, then work can be submitted", async () => {
+      const id = await postJob();
+      await viem.assertions.revertWithCustomError(
+        escrow.write.submitMilestone([id, 0n, "early"], { account: freelancer.account }),
+        escrow,
+        "NotFreelancer",
+      );
+      await escrow.write.submitProposal([id, "I have 5 years of logo work."], { account: freelancer.account });
+      await escrow.write.submitProposal([id, "Pick me"], { account: stranger.account });
+      const ps = await escrow.read.getProposals([id]);
+      assert.equal(ps.length, 2);
+      assert.equal(ps[0].letter, "I have 5 years of logo work.");
+      assert.deepEqual(await escrow.read.getProposalDeals([freelancer.account.address]), [id]);
+      assert.equal(await escrow.read.hasProposed([id, freelancer.account.address]), true);
+
+      await escrow.write.hireFreelancer([id, 0n], { account: client.account });
+      const d = await escrow.read.getDeal([id]);
+      assert.equal(getAddress(d.freelancer), getAddress(freelancer.account.address));
+      assert.equal(d.status, DealStatus.Active);
+      assert.deepEqual(await escrow.read.getFreelancerDeals([freelancer.account.address]), [id]);
+
+      await escrow.write.submitMilestone([id, 0n, "v1"], { account: freelancer.account });
+      await escrow.write.approveMilestone([id, 0n], { account: client.account });
+      assert.equal(await bal(freelancer.account.address), usd("99"));
+
+      // The job is closed to new proposals; the losing applicant cannot act.
+      await viem.assertions.revertWithCustomError(
+        escrow.write.submitProposal([id, "late"], { account: treasury.account }),
+        escrow,
+        "NotOpenJob",
+      );
+      await viem.assertions.revertWithCustomError(
+        escrow.write.submitMilestone([id, 1n, "x"], { account: stranger.account }),
+        escrow,
+        "NotFreelancer",
+      );
+    });
+
+    it("guards proposals and hiring", async () => {
+      const id = await postJob();
+      await viem.assertions.revertWithCustomError(
+        escrow.write.submitProposal([id, "self"], { account: client.account }),
+        escrow,
+        "InvalidAddress",
+      );
+      await viem.assertions.revertWithCustomError(
+        escrow.write.submitProposal([id, "judge"], { account: arbiter.account }),
+        escrow,
+        "InvalidAddress",
+      );
+      await viem.assertions.revertWithCustomError(
+        escrow.write.submitProposal([id, ""], { account: freelancer.account }),
+        escrow,
+        "InvalidProposal",
+      );
+      await escrow.write.submitProposal([id, "hi"], { account: freelancer.account });
+      await viem.assertions.revertWithCustomError(
+        escrow.write.submitProposal([id, "again"], { account: freelancer.account }),
+        escrow,
+        "AlreadyProposed",
+      );
+      await viem.assertions.revertWithCustomError(
+        escrow.write.hireFreelancer([id, 0n], { account: stranger.account }),
+        escrow,
+        "NotClient",
+      );
+      await viem.assertions.revertWithCustomError(
+        escrow.write.withdrawProposal([id, 0n], { account: stranger.account }),
+        escrow,
+        "NotFreelancer",
+      );
+      await escrow.write.withdrawProposal([id, 0n], { account: freelancer.account });
+      await viem.assertions.revertWithCustomError(
+        escrow.write.hireFreelancer([id, 0n], { account: client.account }),
+        escrow,
+        "InvalidProposal",
+      );
+      // acceptDeal is not a back door into an open job.
+      await viem.assertions.revertWithCustomError(
+        escrow.write.acceptDeal([id], { account: stranger.account }),
+        escrow,
+        "NotFreelancer",
+      );
+    });
+
+    it("client can close an open job and get the money back", async () => {
+      const before = await bal(client.account.address);
+      const id = await postJob();
+      await escrow.write.submitProposal([id, "hi"], { account: freelancer.account });
+      await escrow.write.cancelDeal([id], { account: client.account });
+      assert.equal(await bal(client.account.address), before);
+      await viem.assertions.revertWithCustomError(
+        escrow.write.hireFreelancer([id, 0n], { account: client.account }),
+        escrow,
+        "NotOpenJob",
+      );
+    });
+  });
+
+  it("rejects bad inputs", async () => {
+    const base = [usdc.address, zeroAddress, 24n * HOUR, "t", "d", ["a"], [usd("1")]] as const;
+    await viem.assertions.revertWithCustomError(
+      escrow.write.createDeal([client.account.address, ...base], { account: client.account }),
+      escrow,
+      "InvalidAddress",
+    );
+    await viem.assertions.revertWithCustomError(
+      escrow.write.createDeal(
+        [freelancer.account.address, stranger.account.address, zeroAddress, 24n * HOUR, "t", "d", ["a"], [usd("1")]],
+        { account: client.account },
+      ),
+      escrow,
+      "TokenNotAllowed",
+    );
+    await viem.assertions.revertWithCustomError(
+      escrow.write.createDeal(
+        [freelancer.account.address, usdc.address, zeroAddress, 60n, "t", "d", ["a"], [usd("1")]],
+        { account: client.account },
+      ),
+      escrow,
+      "InvalidReviewPeriod",
+    );
+    await viem.assertions.revertWithCustomError(
+      escrow.write.createDeal(
+        [freelancer.account.address, usdc.address, zeroAddress, 24n * HOUR, "t", "d", ["a", "b"], [usd("1")]],
+        { account: client.account },
+      ),
+      escrow,
+      "InvalidMilestones",
+    );
+  });
+
+  it("client can cancel before acceptance and gets a full refund", async () => {
+    const before = await bal(client.account.address);
+    const id = await createDeal();
+    await escrow.write.cancelDeal([id], { account: client.account });
+    assert.equal(await bal(client.account.address), before);
+    assert.equal((await escrow.read.getDeal([id])).status, DealStatus.Cancelled);
+  });
+
+  it("freelancer can decline; client cannot cancel after acceptance", async () => {
+    const id = await createDeal();
+    await escrow.write.cancelDeal([id], { account: freelancer.account });
+    assert.equal((await escrow.read.getDeal([id])).status, DealStatus.Cancelled);
+
+    const id2 = await createDeal();
+    await escrow.write.acceptDeal([id2], { account: freelancer.account });
+    await viem.assertions.revertWithCustomError(
+      escrow.write.cancelDeal([id2], { account: client.account }),
+      escrow,
+      "WrongDealStatus",
+    );
+  });
+
+  it("happy path: submit, approve, complete with fee", async () => {
+    const id = await createDeal();
+    await escrow.write.acceptDeal([id], { account: freelancer.account });
+
+    await escrow.write.submitMilestone([id, 0n, "ipfs://v1"], { account: freelancer.account });
+    await escrow.write.approveMilestone([id, 0n], { account: client.account });
+    assert.equal(await bal(freelancer.account.address), usd("99"));
+    assert.equal(await bal(treasury.account.address), usd("1"));
+
+    await escrow.write.submitMilestone([id, 1n, "ipfs://v2"], { account: freelancer.account });
+    await escrow.write.approveMilestone([id, 1n], { account: client.account });
+
+    assert.equal(await bal(freelancer.account.address), usd("396"));
+    assert.equal(await bal(treasury.account.address), usd("4"));
+    assert.equal(await bal(escrow.address), 0n);
+    const d = await escrow.read.getDeal([id]);
+    assert.equal(d.status, DealStatus.Completed);
+    const ms = await escrow.read.getMilestones([id]);
+    assert.equal(ms[1].deliverable, "ipfs://v2");
+    assert.equal(ms[1].status, MS.Released);
+  });
+
+  it("only the right party can act", async () => {
+    const id = await createDeal();
+    await viem.assertions.revertWithCustomError(
+      escrow.write.acceptDeal([id], { account: stranger.account }),
+      escrow,
+      "NotFreelancer",
+    );
+    await escrow.write.acceptDeal([id], { account: freelancer.account });
+    await viem.assertions.revertWithCustomError(
+      escrow.write.approveMilestone([id, 0n], { account: freelancer.account }),
+      escrow,
+      "NotClient",
+    );
+    await viem.assertions.revertWithCustomError(
+      escrow.write.openDispute([id, 0n, "x"], { account: stranger.account }),
+      escrow,
+      "NotParty",
+    );
+    await viem.assertions.revertWithCustomError(
+      escrow.read.getDeal([99n]),
+      escrow,
+      "DealNotFound",
+    );
+  });
+
+  it("revision sends a milestone back to pending", async () => {
+    const id = await createDeal();
+    await escrow.write.acceptDeal([id], { account: freelancer.account });
+    await escrow.write.submitMilestone([id, 0n, "v1"], { account: freelancer.account });
+    await escrow.write.requestRevision([id, 0n, "fix colors"], { account: client.account });
+    let ms = await escrow.read.getMilestones([id]);
+    assert.equal(ms[0].status, MS.Pending);
+    await escrow.write.submitMilestone([id, 0n, "v2"], { account: freelancer.account });
+    ms = await escrow.read.getMilestones([id]);
+    assert.equal(ms[0].deliverable, "v2");
+  });
+
+  it("freelancer can claim after the review period lapses", async () => {
+    const id = await createDeal();
+    await escrow.write.acceptDeal([id], { account: freelancer.account });
+    await escrow.write.submitMilestone([id, 0n, "v1"], { account: freelancer.account });
+    await viem.assertions.revertWithCustomError(
+      escrow.write.claimMilestone([id, 0n], { account: freelancer.account }),
+      escrow,
+      "ReviewPeriodNotOver",
+    );
+    await networkHelpers.time.increase(24 * 3600);
+    await escrow.write.claimMilestone([id, 0n], { account: freelancer.account });
+    assert.equal(await bal(freelancer.account.address), usd("99"));
+  });
+
+  it("freelancer refund completes the deal", async () => {
+    const before = await bal(client.account.address);
+    const id = await createDeal([usd("50")]);
+    await escrow.write.acceptDeal([id], { account: freelancer.account });
+    await escrow.write.refundMilestone([id, 0n], { account: freelancer.account });
+    assert.equal(await bal(client.account.address), before);
+    assert.equal((await escrow.read.getDeal([id])).status, DealStatus.Completed);
+  });
+
+  it("arbiter splits a disputed milestone", async () => {
+    const clientStart = await bal(client.account.address);
+    const id = await createDeal([usd("1000")]);
+    await escrow.write.acceptDeal([id], { account: freelancer.account });
+    await escrow.write.submitMilestone([id, 0n, "v1"], { account: freelancer.account });
+    await escrow.write.openDispute([id, 0n, "incomplete"], { account: client.account });
+
+    await viem.assertions.revertWithCustomError(
+      escrow.write.approveMilestone([id, 0n], { account: client.account }),
+      escrow,
+      "WrongMilestoneStatus",
+    );
+    await viem.assertions.revertWithCustomError(
+      escrow.write.resolveDispute([id, 0n, 6000], { account: client.account }),
+      escrow,
+      "NotArbiter",
+    );
+
+    await escrow.write.resolveDispute([id, 0n, 6000], { account: arbiter.account });
+    // 600 gross to freelancer, 1% fee = 6
+    assert.equal(await bal(freelancer.account.address), usd("594"));
+    assert.equal(await bal(treasury.account.address), usd("6"));
+    assert.equal(await bal(client.account.address), clientStart - usd("600"));
+    assert.equal(await bal(escrow.address), 0n);
+    const d = await escrow.read.getDeal([id]);
+    assert.equal(d.status, DealStatus.Completed);
+    assert.equal(d.releasedAmount + d.refundedAmount, d.totalAmount);
+  });
+
+  it("fee changes do not affect existing deals; fee is capped", async () => {
+    const id = await createDeal([usd("100")]);
+    await escrow.write.setFeeBps([500]);
+    await escrow.write.acceptDeal([id], { account: freelancer.account });
+    await escrow.write.approveMilestone([id, 0n], { account: client.account });
+    assert.equal(await bal(freelancer.account.address), usd("99"));
+
+    await viem.assertions.revertWithCustomError(escrow.write.setFeeBps([1001]), escrow, "InvalidFee");
+    await viem.assertions.revertWithCustomError(
+      escrow.write.setFeeBps([0], { account: stranger.account }),
+      escrow,
+      "OwnableUnauthorizedAccount",
+    );
+  });
+});
