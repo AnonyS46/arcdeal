@@ -1,3 +1,5 @@
+<img src="web/public/logo.svg" width="56" height="56" alt="ArcDeal logo">
+
 # ArcDeal — Escrow theo milestone trên Arc
 
 dApp escrow cho freelancer/dịch vụ: client khoá USDC hoặc EURC vào hợp đồng, freelancer giao từng milestone, tiền được giải ngân theo từng mốc. Có trọng tài xử lý tranh chấp. Lý do chọn ý tưởng này nằm trong [ARC_DAPP_SURVEY.md](ARC_DAPP_SURVEY.md).
