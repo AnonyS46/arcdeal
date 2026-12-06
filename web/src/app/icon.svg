@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>
+    .sheet { fill: #2e6b57; }
+    .stub { fill: #1f4d3e; }
+    @media (prefers-color-scheme: dark) {
+      .sheet { fill: #f7f8f5; }
+      .stub { fill: #9fb3a9; }
+    }
+  </style>
+  <path class="sheet" fill-rule="evenodd" d="M5.5 4H13.13A0.9 0.9 0 0 1 14.03 4.85A14 14 0 0 0 27.15 17.97A0.9 0.9 0 0 1 28 18.87V26.5A3.5 3.5 0 0 1 24.5 30H5.5A3.5 3.5 0 0 1 2 26.5V7.5A3.5 3.5 0 0 1 5.5 4Z"/>
+  <path class="stub" d="M16.93 2H26.5A3.5 3.5 0 0 1 30 5.5V15.07A0.9 0.9 0 0 1 29.04 15.97A14 14 0 0 1 16.03 2.96A0.9 0.9 0 0 1 16.93 2Z"/>
+</svg>
