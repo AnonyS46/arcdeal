@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { explorerTx } from "@/config/chains";
+import { useCopy, useLang } from "@/lib/i18n";
 import { Icon } from "./Icon";
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
@@ -60,35 +61,64 @@ const BADGE_TONE: Record<string, Tone> = {
   Returned: "muted",
 };
 
+/** Vietnamese labels for the badge keys above. The tone is always looked up on the English key. */
+const BADGE_VI: Record<string, string> = {
+  "Awaiting acceptance": "Chờ nhận",
+  Hiring: "Đang tuyển",
+  Hired: "Đã thuê",
+  Withdrawn: "Đã rút",
+  Active: "Đang chạy",
+  Completed: "Hoàn tất",
+  Cancelled: "Đã huỷ",
+  "Not started": "Chưa bắt đầu",
+  "Changes requested": "Cần sửa",
+  Overdue: "Quá hạn",
+  "In review": "Đang duyệt",
+  Paid: "Đã trả",
+  "In dispute": "Tranh chấp",
+  Settled: "Đã chốt",
+  Returned: "Đã hoàn",
+};
+
+const COPY = {
+  en: { proof: "Proof on explorer", confirm: "Confirm in your wallet.", done: "Done." },
+  vi: { proof: "Xem trên explorer", confirm: "Xác nhận trong ví.", done: "Xong." },
+};
+
+// Badge, ProofLink and TxStatus are only rendered inside client components, so they may use the language hooks;
+// this file stays without "use client" because server components import its class strings.
 export function Badge({ label }: { label: string }) {
+  const { lang } = useLang();
   return (
     <span
       className={`inline-flex items-center whitespace-nowrap rounded-sm border px-2 py-0.5 text-xs font-semibold ${TONE[BADGE_TONE[label] ?? "neutral"]}`}
     >
-      {label}
+      {lang === "vi" ? (BADGE_VI[label] ?? label) : label}
     </span>
   );
 }
 
 /** Link to a transaction on the block explorer. Renders nothing on a chain without one (the local test chain). */
 export function ProofLink({ hash }: { hash: string }) {
+  const t = useCopy(COPY);
   const link = explorerTx(hash);
   if (!link) return null;
   return (
     <a href={link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-ink-3 underline hover:text-ink">
-      Proof on explorer <Icon name="external" className="h-3.5 w-3.5" />
+      {t.proof} <Icon name="external" className="h-3.5 w-3.5" />
     </a>
   );
 }
 
 export function TxStatus({ error, pending, hash }: { error?: string | null; pending?: string | null; hash?: string | null }) {
+  const t = useCopy(COPY);
   if (!error && !pending && !hash) return null;
   return (
     <div className="text-sm" role="status" aria-live="polite">
       {pending && (
         <p className="flex items-center gap-2 text-ink-2">
           <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-green border-t-transparent" />
-          {pending}. Confirm in your wallet.
+          {pending}. {t.confirm}
         </p>
       )}
       {error && (
@@ -100,7 +130,7 @@ export function TxStatus({ error, pending, hash }: { error?: string | null; pend
       {!pending && !error && hash && (
         <p className="flex items-center gap-2 text-green-deep">
           <Icon name="check" />
-          Done.
+          {t.done}
           <ProofLink hash={hash} />
         </p>
       )}

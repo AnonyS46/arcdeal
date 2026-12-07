@@ -2,13 +2,23 @@
 
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { Icon } from "./Icon";
+import { useCopy } from "@/lib/i18n";
 import { buttonBase, buttonStyles } from "./ui";
+
+const COPY = {
+  en: { connect: "Connect wallet", short: "Connect", wrong: "Wrong network", wallet: (name: string) => `Wallet ${name}` },
+  vi: { connect: "Kết nối ví", short: "Kết nối", wrong: "Sai mạng", wallet: (name: string) => `Ví ${name}` },
+};
 
 /**
  * The wallet control in the app's own button styles. RainbowKit still owns the modal;
  * this only draws the trigger so it matches every other button and never wraps on a phone.
  */
-export function WalletButton({ label = "Connect wallet", short, variant = "primary" }: { label?: string; short?: string; variant?: "primary" | "ghost" }) {
+export function WalletButton({ label: labelProp, short: shortProp, variant = "primary" }: { label?: string; short?: string; variant?: "primary" | "ghost" }) {
+  const t = useCopy(COPY);
+  // Callers pass the English defaults; those follow the page language. Any other text is shown as given.
+  const label = !labelProp || labelProp === "Connect wallet" ? t.connect : labelProp;
+  const short = shortProp === "Connect" ? t.short : shortProp;
   return (
     <ConnectButton.Custom>
       {({ account, chain, mounted, openConnectModal, openAccountModal, openChainModal }) => {
@@ -37,7 +47,7 @@ export function WalletButton({ label = "Connect wallet", short, variant = "prima
           return (
             <button type="button" onClick={openChainModal} className={`${buttonBase} ${buttonStyles.danger} whitespace-nowrap`}>
               <Icon name="alert" />
-              Wrong network
+              {t.wrong}
             </button>
           );
         }
@@ -45,7 +55,7 @@ export function WalletButton({ label = "Connect wallet", short, variant = "prima
           <button
             type="button"
             onClick={openAccountModal}
-            aria-label={`Wallet ${account.displayName}`}
+            aria-label={t.wallet(account.displayName)}
             className={`${buttonBase} ${buttonStyles.ghost} whitespace-nowrap px-2.5 sm:px-3`}
           >
             <span className="grid h-6 w-6 place-items-center overflow-hidden rounded-full bg-tint" aria-hidden>

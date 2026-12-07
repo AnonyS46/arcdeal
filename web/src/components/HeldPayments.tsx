@@ -6,9 +6,33 @@ import { useAccount, useReadContracts } from "wagmi";
 import { escrowAbi } from "@/config/abi";
 import { deployment, TOKENS } from "@/config/contracts";
 import { money } from "@/lib/format";
+import { useCopy } from "@/lib/i18n";
 import { useTx } from "@/lib/useTx";
 import { Icon } from "./Icon";
 import { Button, ProofLink, TxStatus } from "./ui";
+
+const COPY = {
+  en: {
+    withdrawing: (amount: string) => `Withdrawing ${amount}`,
+    withdraw: (amount: string) => `Withdraw ${amount}`,
+    nowInWallet: " is now in your wallet.",
+    section: "Payment held for you",
+    holding: "The escrow is holding",
+    and: " and ",
+    forYou: "for you",
+    body: "This money was paid out to you, but the token refused to deliver it to this wallet, so the escrow kept it in your name. It does not expire. Withdraw it as soon as the token accepts this wallet again.",
+  },
+  vi: {
+    withdrawing: (amount: string) => `Đang rút ${amount}`,
+    withdraw: (amount: string) => `Rút ${amount}`,
+    nowInWallet: " đã về ví của bạn.",
+    section: "Khoản tiền giữ hộ bạn",
+    holding: "Ký quỹ đang giữ hộ bạn",
+    and: " và ",
+    forYou: "",
+    body: "Khoản tiền này đã được trả cho bạn, nhưng token từ chối chuyển vào ví này, nên ký quỹ giữ lại dưới tên bạn. Khoản này không hết hạn. Hãy rút ngay khi token chấp nhận lại ví này.",
+  },
+};
 
 /**
  * A payment the token refused to deliver stays in the escrow under the payee's address
@@ -39,6 +63,7 @@ function takeFocus(el: HTMLElement | null) {
 function Held({ account, escrow }: { account: `0x${string}`; escrow: `0x${string}` }) {
   const tx = useTx();
   const [asked, setAsked] = useState<string | null>(null);
+  const t = useCopy(COPY);
 
   const owed = useReadContracts({
     contracts: TOKENS.map((t) => ({
@@ -58,7 +83,7 @@ function Held({ account, escrow }: { account: `0x${string}`; escrow: `0x${string
     setAsked(row.label);
     // Whether the token lets this wallet receive money does not depend on the clock, so ask the node first.
     return tx.send(
-      `Withdrawing ${row.label}`,
+      t.withdrawing(row.label),
       { address: escrow, abi: escrowAbi, functionName: "withdraw", args: [row.token] },
       { askFirst: true },
     );
@@ -76,7 +101,8 @@ function Held({ account, escrow }: { account: `0x${string}`; escrow: `0x${string
       >
         <Icon name="check" className="h-4 w-4 text-green" />
         <span>
-          <span className="figures font-bold">{asked}</span> is now in your wallet.
+          <span className="figures font-bold">{asked}</span>
+          {t.nowInWallet}
         </span>
         <ProofLink hash={tx.lastHash} />
       </p>
@@ -84,24 +110,23 @@ function Held({ account, escrow }: { account: `0x${string}`; escrow: `0x${string
   }
 
   return (
-    <section aria-label="Payment held for you" className="guilloche mb-6 space-y-3 rounded-md border border-green/30 p-4 sm:mb-8 sm:p-5">
+    <section aria-label={t.section} className="guilloche mb-6 space-y-3 rounded-md border border-green/30 p-4 sm:mb-8 sm:p-5">
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between md:gap-8">
         <div className="flex gap-3">
           <Icon name="lock" className="mt-0.5 h-5 w-5 text-green-deep" />
           <div className="min-w-0">
             <p className="font-semibold text-balance text-ink">
-              The escrow is holding{" "}
+              {t.holding}{" "}
               {held.map((row, i) => (
                 <Fragment key={row.token}>
-                  {i > 0 && " and "}
+                  {i > 0 && t.and}
                   <span className="figures font-bold">{row.label}</span>
                 </Fragment>
-              ))}{" "}
-              for you
+              ))}
+              {t.forYou && ` ${t.forYou}`}
             </p>
             <p className="mt-1 max-w-[68ch] text-sm text-ink-2">
-              This money was paid out to you, but the token refused to deliver it to this wallet, so the escrow kept it in
-              your name. It does not expire. Withdraw it as soon as the token accepts this wallet again.
+              {t.body}
             </p>
           </div>
         </div>
@@ -111,10 +136,10 @@ function Held({ account, escrow }: { account: `0x${string}`; escrow: `0x${string
               key={row.token}
               className="w-full sm:w-auto md:w-full"
               onClick={() => withdraw(row)}
-              busy={tx.pending === `Withdrawing ${row.label}`}
+              busy={tx.pending === t.withdrawing(row.label)}
               disabled={!!tx.pending}
             >
-              Withdraw {row.label}
+              {t.withdraw(row.label)}
             </Button>
           ))}
         </div>

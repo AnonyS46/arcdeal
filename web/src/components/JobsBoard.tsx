@@ -7,6 +7,7 @@ import { useAccount, useReadContract, useReadContracts } from "wagmi";
 import { escrowAbi } from "@/config/abi";
 import { deployment } from "@/config/contracts";
 import { DealStatus, dealNo, figure, sameAddr, short, symbol } from "@/lib/format";
+import { useCopy } from "@/lib/i18n";
 import { TrustBar } from "./Cheque";
 import { Icon } from "./Icon";
 import { NotDeployed } from "./NotDeployed";
@@ -22,9 +23,35 @@ type Deal = {
 };
 type Proposal = { freelancer: `0x${string}`; withdrawn: boolean };
 
+const COPY = {
+  en: {
+    loading: "Loading jobs",
+    none: "No open jobs right now.",
+    noneBody: "When a client posts a job, it appears here with its budget already locked.",
+    no: "No.",
+    from: (a: string) => `From ${a}`,
+    proposals: (n: number): string => (n === 1 ? "proposal" : "proposals"),
+    yourJob: "Your job",
+    applied: "You applied",
+    locked: (sym: string) => `${sym} locked`,
+  },
+  vi: {
+    loading: "Đang tải job",
+    none: "Hiện chưa có job nào đang mở.",
+    noneBody: "Khi khách hàng đăng job, job sẽ hiện ở đây với ngân sách đã được khoá sẵn.",
+    no: "Số",
+    from: (a: string) => `Từ ${a}`,
+    proposals: () => "đề xuất",
+    yourJob: "Job của bạn",
+    applied: "Bạn đã ứng tuyển",
+    locked: (sym: string) => `${sym} đã khoá`,
+  },
+};
+
 /** Open jobs: funded deals with no freelancer yet, newest first. */
 export function JobsBoard() {
   const { address } = useAccount();
+  const t = useCopy(COPY);
   const escrow = deployment?.escrow;
   const ids = useReadContract({ address: escrow, abi: escrowAbi, functionName: "getJobs", query: { enabled: !!escrow } });
   const idList = [...(ids.data ?? [])].reverse();
@@ -40,7 +67,7 @@ export function JobsBoard() {
 
   if (ids.isLoading || reads.isLoading)
     return (
-      <div className="divide-y divide-rule overflow-hidden rounded-md border border-rule bg-sheet" aria-busy aria-label="Loading jobs">
+      <div className="divide-y divide-rule overflow-hidden rounded-md border border-rule bg-sheet" aria-busy aria-label={t.loading}>
         {[0, 1, 2].map((k) => (
           <div key={k} className="space-y-2.5 px-5 py-4">
             <div className="h-3 w-16 animate-pulse rounded-sm bg-tint" />
@@ -62,8 +89,8 @@ export function JobsBoard() {
   if (jobs.length === 0)
     return (
       <div className="space-y-2 rounded-md border border-dashed border-rule-strong bg-sheet px-5 py-6">
-        <p className="text-sm font-semibold text-ink">No open jobs right now.</p>
-        <p className="max-w-prose text-sm text-ink-2">When a client posts a job, it appears here with its budget already locked.</p>
+        <p className="text-sm font-semibold text-ink">{t.none}</p>
+        <p className="max-w-prose text-sm text-ink-2">{t.noneBody}</p>
       </div>
     );
 
@@ -80,21 +107,23 @@ export function JobsBoard() {
               <Link href={`/deals/${id}`} className="group block px-4 py-4 transition-colors duration-150 hover:bg-tint-2 focus-visible:bg-tint-2 sm:px-5">
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0">
-                    <p className="figures text-xs text-ink-3">No. {dealNo(id)}</p>
+                    <p className="figures text-xs text-ink-3">
+                      {t.no} {dealNo(id)}
+                    </p>
                     <p className="truncate font-semibold text-ink group-hover:underline">{deal.title}</p>
                     {deal.description && <p className="mt-0.5 line-clamp-2 max-w-[65ch] text-sm text-ink-2">{deal.description}</p>}
                     <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-sm text-ink-2">
-                      <span className="figures">From {short(deal.client)}</span>
+                      <span className="figures">{t.from(short(deal.client))}</span>
                       <span className="text-rule-strong">·</span>
                       <span>
-                        <span className="figures">{live}</span> {live === 1 ? "proposal" : "proposals"}
+                        <span className="figures">{live}</span> {t.proposals(live)}
                       </span>
                       {(applied || own) && (
                         <>
                           <span className="text-rule-strong">·</span>
                           <span className="inline-flex items-center gap-1 font-semibold text-green-deep">
                             <Icon name="check" className="h-3.5 w-3.5" />
-                            {own ? "Your job" : "You applied"}
+                            {own ? t.yourJob : t.applied}
                           </span>
                         </>
                       )}
@@ -102,7 +131,7 @@ export function JobsBoard() {
                   </div>
                   <p className="shrink-0 text-right">
                     <span className="figures block text-lg font-bold text-ink">{figure(deal.totalAmount, deal.token)}</span>
-                    <span className="text-xs text-ink-3">{symbol(deal.token)} locked</span>
+                    <span className="text-xs text-ink-3">{t.locked(symbol(deal.token))}</span>
                   </p>
                 </div>
                 <div className="mt-3">

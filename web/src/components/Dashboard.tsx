@@ -5,20 +5,51 @@ import { Fragment, useState } from "react";
 import { useAccount, useReadContract, useReadContracts } from "wagmi";
 import { escrowAbi } from "@/config/abi";
 import { deployment } from "@/config/contracts";
+import { useCopy } from "@/lib/i18n";
 import { DealCard, type DealView, type Role } from "./DealCard";
 import { Icon } from "./Icon";
 import { buttonBase, buttonStyles } from "./ui";
 
 const ROLES = [
-  { key: "client", label: "I'm paying", fn: "getClientDeals" },
-  { key: "freelancer", label: "I'm getting paid", fn: "getFreelancerDeals" },
-  { key: "applicant", label: "My proposals", fn: "getProposalDeals" },
-  { key: "arbiter", label: "I'm arbiter", fn: "getArbiterDeals" },
+  { key: "client", fn: "getClientDeals" },
+  { key: "freelancer", fn: "getFreelancerDeals" },
+  { key: "applicant", fn: "getProposalDeals" },
+  { key: "arbiter", fn: "getArbiterDeals" },
 ] as const;
+
+const COPY = {
+  en: {
+    heading: "Your deals",
+    tabs: "Your role in the deal",
+    roles: { client: "I'm paying", freelancer: "I'm getting paid", applicant: "My proposals", arbiter: "I'm arbiter" },
+    empty: {
+      client: "Deals you fund appear here. The full budget is locked when you create a deal, and you release it one milestone at a time.",
+      freelancer: "When a client creates a deal for your wallet, or hires you for a job, it appears here. Send clients your wallet address, or apply for open jobs.",
+      applicant: "Jobs you have sent a proposal for appear here, with where each one stands.",
+      arbiter: "Deals that name you as the neutral arbiter appear here. You only act if a milestone is disputed.",
+    },
+    create: "Create a deal",
+    findWork: "Find work",
+  },
+  vi: {
+    heading: "Deal của bạn",
+    tabs: "Vai trò của bạn trong deal",
+    roles: { client: "Tôi trả tiền", freelancer: "Tôi nhận tiền", applicant: "Đề xuất của tôi", arbiter: "Tôi là trọng tài" },
+    empty: {
+      client: "Các deal bạn cấp vốn sẽ hiện ở đây. Toàn bộ ngân sách được khoá khi bạn tạo deal, và bạn giải ngân theo từng mốc.",
+      freelancer: "Khi khách hàng tạo deal cho ví của bạn, hoặc thuê bạn cho một job, deal đó sẽ hiện ở đây. Hãy gửi địa chỉ ví cho khách hàng, hoặc ứng tuyển các job đang mở.",
+      applicant: "Các job bạn đã gửi đề xuất sẽ hiện ở đây, kèm tình trạng của từng job.",
+      arbiter: "Các deal chọn bạn làm trọng tài trung lập sẽ hiện ở đây. Bạn chỉ cần xử lý khi một mốc bị tranh chấp.",
+    },
+    create: "Tạo deal",
+    findWork: "Tìm việc",
+  },
+};
 
 export function Dashboard() {
   const { address } = useAccount();
   const [role, setRole] = useState<(typeof ROLES)[number]>(ROLES[0]);
+  const t = useCopy(COPY);
 
   const ids = useReadContract({
     address: deployment?.escrow,
@@ -44,10 +75,10 @@ export function Dashboard() {
   return (
     <section className="space-y-4" aria-labelledby="deals-heading">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <h1 id="deals-heading" className="text-2xl font-bold tracking-tight">Your deals</h1>
+        <h1 id="deals-heading" className="text-2xl font-bold tracking-tight">{t.heading}</h1>
       </div>
 
-      <div role="tablist" aria-label="Your role in the deal" className="flex gap-1 overflow-x-auto border-b border-rule">
+      <div role="tablist" aria-label={t.tabs} className="flex gap-1 overflow-x-auto border-b border-rule">
         {ROLES.map((r) => {
           const on = r.key === role.key;
           return (
@@ -60,7 +91,7 @@ export function Dashboard() {
                 on ? "border-green text-ink" : "border-transparent text-ink-3 hover:text-ink"
               }`}
             >
-              {r.label}
+              {t.roles[r.key]}
             </button>
           );
         })}
@@ -96,23 +127,19 @@ export function Dashboard() {
 }
 
 function EmptyState({ role, address }: { role: Role; address?: string }) {
-  const body = {
-    client: "Deals you fund appear here. The full budget is locked when you create a deal, and you release it one milestone at a time.",
-    freelancer: "When a client creates a deal for your wallet, or hires you for a job, it appears here. Send clients your wallet address, or apply for open jobs.",
-    applicant: "Jobs you have sent a proposal for appear here, with where each one stands.",
-    arbiter: "Deals that name you as the neutral arbiter appear here. You only act if a milestone is disputed.",
-  }[role];
+  const t = useCopy(COPY);
+  const body = t.empty[role];
   return (
     <div className="space-y-3 rounded-md border border-dashed border-rule-strong bg-sheet px-5 py-6">
       <p className="max-w-prose text-sm text-ink-2">{body}</p>
       {role === "client" && (
         <Link href="/deals/new" className={`${buttonBase} ${buttonStyles.primary}`}>
-          <Icon name="plus" /> Create a deal
+          <Icon name="plus" /> {t.create}
         </Link>
       )}
       {(role === "freelancer" || role === "applicant") && (
         <Link href="/jobs" className={`${buttonBase} ${buttonStyles.ghost}`}>
-          Find work
+          {t.findWork}
         </Link>
       )}
       {role === "freelancer" && address && (

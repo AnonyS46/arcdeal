@@ -18,7 +18,30 @@ export type ChequeScene = {
   setSize(width: number, height: number): void;
   setPointer(x: number, y: number): void;
   setRunning(on: boolean): void;
+  /** Swap the words painted on the paper (the page language changed); the scene itself stays. */
+  setText(text: SceneText): void;
   dispose(): void;
+};
+
+export type StubLook = "held" | "review" | "cleared" | "disputed" | "settled" | "returned";
+/** Every word painted onto the cheque, supplied by the page so it follows the page language. */
+export type SceneText = {
+  lang: "en" | "vi";
+  lead: string;
+  no: string;
+  held: string;
+  completed: string;
+  title: string;
+  payTo: string;
+  open: string;
+  payee: string;
+  from: string;
+  payer: string;
+  footer: string;
+  stubs: [string, string, string];
+  looks: Record<StubLook, string>;
+  paid: string;
+  back: string;
 };
 
 // DESIGN.md palette. Canvas text cannot read CSS variables, so the values are repeated here.
@@ -160,7 +183,7 @@ function rule(ctx: CanvasRenderingContext2D, x0: number, x1: number, y: number, 
   ctx.stroke();
 }
 
-function drawBody(s: Sheet, f: Fonts, inked: number, status: string) {
+function drawBody(s: Sheet, f: Fonts, x: SceneText, inked: number, status: string) {
   begin(s);
   const { ctx, w, h } = s;
   guilloche(ctx, w, h);
@@ -175,11 +198,11 @@ function drawBody(s: Sheet, f: Fonts, inked: number, status: string) {
 
   ctx.fillStyle = C.greenDeep;
   ctx.font = `600 9px ${f.sans}`;
-  const lead = "ArcDeal · Deal ";
+  const lead = x.lead;
   ctx.fillText(lead, 14, 24);
   const leadW = ctx.measureText(lead).width;
   ctx.font = `400 9.5px ${f.mono}`;
-  ctx.fillText("No. 0042", 14 + leadW, 24);
+  ctx.fillText(`${x.no} 0042`, 14 + leadW, 24);
   ctx.font = `600 9px ${f.sans}`;
   ctx.textAlign = "right";
   ctx.fillText(status, w - 14, 24);
@@ -187,17 +210,17 @@ function drawBody(s: Sheet, f: Fonts, inked: number, status: string) {
 
   ctx.fillStyle = C.ink;
   ctx.font = `700 15px ${f.sans}`;
-  ctx.fillText("Build on Arc, grow the community", 14, 46);
+  ctx.fillText(x.title, 14, 46, w - 28);
 
   ctx.fillStyle = C.greenDeep;
   ctx.font = `400 8.5px ${f.sans}`;
-  ctx.fillText("Pay to the order of", 14, 68);
+  ctx.fillText(x.payTo, 14, 68);
   // The payee line is blank on an open job and inked in when the client hires.
   if (inked < 1) {
     ctx.globalAlpha = 1 - inked;
     ctx.fillStyle = C.ink3;
     ctx.font = `400 12px ${f.sans}`;
-    ctx.fillText("Open to proposals", 14, 84);
+    ctx.fillText(x.open, 14, 84, 192);
     ctx.globalAlpha = 1;
   }
   if (inked > 0) {
@@ -207,17 +230,17 @@ function drawBody(s: Sheet, f: Fonts, inked: number, status: string) {
     ctx.clip();
     ctx.fillStyle = C.ink;
     ctx.font = `600 12px ${f.sans}`;
-    ctx.fillText("Lecter Vu", 14, 84);
+    ctx.fillText(x.payee, 14, 84);
     ctx.restore();
   }
   rule(ctx, 14, 206, 89.5, 0.4);
 
   ctx.fillStyle = C.greenDeep;
   ctx.font = `400 8.5px ${f.sans}`;
-  ctx.fillText("From", 14, 106);
+  ctx.fillText(x.from, 14, 106);
   ctx.fillStyle = C.ink2;
   ctx.font = `400 10.5px ${f.sans}`;
-  ctx.fillText("Arc / Circle team", 14, 120);
+  ctx.fillText(x.payer, 14, 120, 192);
   rule(ctx, 14, 206, 125.5, 0.25);
 
   ctx.fillStyle = "rgb(255 255 255 / 0.9)";
@@ -236,7 +259,7 @@ function drawBody(s: Sheet, f: Fonts, inked: number, status: string) {
 
   ctx.fillStyle = C.ink;
   ctx.font = `400 10px ${f.mono}`;
-  const words = amountInWords(TOTAL);
+  const words = amountInWords(TOTAL, 6, x.lang);
   ctx.fillText(words, 14, 150);
   const wordsW = ctx.measureText(words).width;
   ctx.fillStyle = C.ink2;
@@ -246,26 +269,16 @@ function drawBody(s: Sheet, f: Fonts, inked: number, status: string) {
 
   ctx.fillStyle = C.ink3;
   ctx.font = `400 8.5px ${f.sans}`;
-  ctx.fillText("Example deal. The budget is held by a public contract on Arc.", 14, 181);
+  ctx.fillText(x.footer, 14, 181, w - 28);
 
   perforation(ctx, w - 1.5, h);
 }
-
-type StubLook = "held" | "review" | "cleared" | "disputed" | "settled" | "returned";
-const LOOK_LABEL: Record<StubLook, string> = {
-  held: "Held in trust",
-  review: "In review",
-  cleared: "Paid out",
-  disputed: "In dispute",
-  settled: "Settled",
-  returned: "Returned",
-};
 
 /**
  * One milestone stub. `offset` and `full` let the two halves of milestone 3 draw the same
  * artwork until the arbiter's split, when each half gets a face of its own (`own`).
  */
-function drawStub(s: Sheet, f: Fonts, look: StubLook, name: string, amount: string, offset = 0, full = s.w, own = false) {
+function drawStub(s: Sheet, f: Fonts, label: string, look: StubLook, name: string, amount: string, offset = 0, full = s.w, own = false) {
   begin(s);
   const { ctx, h } = s;
   const w = own ? s.w : full;
@@ -312,7 +325,7 @@ function drawStub(s: Sheet, f: Fonts, look: StubLook, name: string, amount: stri
   ctx.fillText(amount, pad, small ? 32 : 40);
   ctx.fillStyle = onGreen ? C.sheet : look === "disputed" ? C.vermilion : look === "settled" ? C.ink : C.ink2;
   ctx.font = `600 ${small ? 7 : 8}px ${f.sans}`;
-  ctx.fillText(LOOK_LABEL[look], pad, small ? 46 : 55);
+  ctx.fillText(label, pad, small ? 46 : 55, w - 2 * pad);
 
   if (look !== "cleared" && look !== "settled") perforation(ctx, 1.5, h);
   ctx.restore();
@@ -364,8 +377,10 @@ export function createChequeScene(
   fonts: Fonts,
   getProgress: () => number,
   onState: (state: SceneState) => void,
+  text: SceneText,
   getCut: () => number = () => 0,
 ): ChequeScene {
+  let words = text;
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.setClearColor(0x000000, 0);
   const anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -474,16 +489,24 @@ export function createChequeScene(
   const p3a = makePiece(2, 0, SPLIT, [1.85, -1.05], -0.06, 2);
   const p3b = makePiece(2, SPLIT, STUB_W, [-1.8, -1.0], 0.12, 3);
 
-  const caption = (text: string, x: number) => {
+  const caption = (x: number) => {
     const art = sheet(1.7, 0.24);
-    drawCaption(art, fonts, text);
-    const m = new THREE.Mesh(plane(1.7, 0.24), basic({ map: texture(art.canvas), transparent: true, depthWrite: false, opacity: 0 }));
+    const tex = texture(art.canvas);
+    const m = new THREE.Mesh(plane(1.7, 0.24), basic({ map: tex, transparent: true, depthWrite: false, opacity: 0 }));
     m.position.set(x, -1.58, 0.004);
     scene.add(m);
-    return m;
+    return { m, art, tex };
   };
-  const paidCaption = caption("Paid to freelancer", 0.75);
-  const backCaption = caption("Back to client", -1.75);
+  const paid = caption(0.75);
+  const back = caption(-1.75);
+  const paidCaption = paid.m;
+  const backCaption = back.m;
+  const paintCaptions = () => {
+    drawCaption(paid.art, fonts, words.paid);
+    drawCaption(back.art, fonts, words.back);
+    paid.tex.needsUpdate = back.tex.needsUpdate = true;
+  };
+  paintCaptions();
 
   /** Bend a stub like paper peeling from its perforation: flat at the hinge, curling toward the viewer. */
   const curl = (p: Piece, angle: number) => {
@@ -543,11 +566,11 @@ export function createChequeScene(
 
   const repaint = () => {
     const inked = Math.round(ss(t, 0.45, 0.95) * 40) / 40;
-    const status = t >= 3.85 ? "Completed" : "Held in trust";
+    const status = t >= 3.85 ? words.completed : words.held;
     const nextBody = `${inked}|${status}`;
     if (nextBody !== bodyKey) {
       bodyKey = nextBody;
-      drawBody(bodyArt, fonts, inked, status);
+      drawBody(bodyArt, fonts, words, inked, status);
       bodyTex.needsUpdate = true;
     }
 
@@ -556,23 +579,23 @@ export function createChequeScene(
     const m3: SceneState["m3"] = t < 3.45 ? "held" : t < 3.85 ? "disputed" : "split";
     if (m1 !== looks[0]) {
       looks[0] = m1;
-      drawStub(p1.art, fonts, m1, "Ship the dApp", "400.00");
+      drawStub(p1.art, fonts, words.looks[m1], m1, words.stubs[0], "400.00");
       p1.tex.needsUpdate = true;
     }
     if (m2 !== looks[1]) {
       looks[1] = m2;
-      drawStub(p2.art, fonts, m2, "Host meetups", "500.00");
+      drawStub(p2.art, fonts, words.looks[m2], m2, words.stubs[1], "500.00");
       p2.tex.needsUpdate = true;
     }
     if (m3 !== looks[2]) {
       looks[2] = m3;
       if (m3 === "split") {
-        drawStub(p3a.art, fonts, "settled", "Run workshops", "180.00", 0, 0, true);
-        drawStub(p3b.art, fonts, "returned", "", "120.00", 0, 0, true);
+        drawStub(p3a.art, fonts, words.looks.settled, "settled", words.stubs[2], "180.00", 0, 0, true);
+        drawStub(p3b.art, fonts, words.looks.returned, "returned", "", "120.00", 0, 0, true);
       } else {
         const full = STUB_W * U;
-        drawStub(p3a.art, fonts, m3, "Run workshops", "300.00", 0, full);
-        drawStub(p3b.art, fonts, m3, "Run workshops", "300.00", SPLIT * U, full);
+        drawStub(p3a.art, fonts, words.looks[m3], m3, words.stubs[2], "300.00", 0, full);
+        drawStub(p3b.art, fonts, words.looks[m3], m3, words.stubs[2], "300.00", SPLIT * U, full);
       }
       p3a.tex.needsUpdate = p3b.tex.needsUpdate = true;
     }
@@ -647,6 +670,14 @@ export function createChequeScene(
     setPointer(x, y) {
       pointerX = x;
       pointerY = y;
+    },
+    setText(next) {
+      if (next === words) return;
+      words = next;
+      paintCaptions();
+      // Forget what is painted so the next frame redraws the body and stubs in the new words.
+      bodyKey = "";
+      looks.fill("");
     },
     setRunning(on) {
       if (on === running) return;

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { amountInWords, dealNo, figure, symbol } from "@/lib/format";
+import { useCopy, useLang } from "@/lib/i18n";
 
 export type SegmentState = "held" | "review" | "cleared" | "settled" | "disputed" | "returned";
 
@@ -14,20 +15,47 @@ const SEG_CLASS: Record<SegmentState, string> = {
   returned: "hatch-return border border-ink-3/40",
 };
 
-const SEG_LABEL: Record<SegmentState, string> = {
-  held: "Held in trust",
-  review: "In review",
-  cleared: "Paid out",
-  settled: "Split after a dispute",
-  disputed: "In dispute",
-  returned: "Returned to client",
+const COPY: { en: Copy; vi: Copy } = {
+  en: {
+    seg: {
+      held: "Held in trust",
+      review: "In review",
+      cleared: "Paid out",
+      settled: "Split after a dispute",
+      disputed: "In dispute",
+      returned: "Returned to client",
+    },
+    deal: "ArcDeal · Deal",
+    no: "No.",
+    payTo: "Pay to the order of",
+    from: "From",
+    specimen: "SPECIMEN",
+  },
+  vi: {
+    seg: {
+      held: "Đang ký quỹ",
+      review: "Đang duyệt",
+      cleared: "Đã trả",
+      settled: "Chia sau tranh chấp",
+      disputed: "Tranh chấp",
+      returned: "Đã hoàn cho khách hàng",
+    },
+    deal: "ArcDeal · Deal",
+    no: "Số",
+    payTo: "Trả cho",
+    from: "Từ",
+    specimen: "MẪU",
+  },
 };
+
+type Copy = { seg: Record<SegmentState, string>; deal: string; no: string; payTo: string; from: string; specimen: string };
 
 /**
  * Where the money is: one bar, each segment sized by its share of the deal.
  * Reused on the deal list, the cheque face and the specimen.
  */
 export function TrustBar({ segments, total, size = "md" }: { segments: Segment[]; total: bigint; size?: "sm" | "md" }) {
+  const SEG_LABEL = useCopy(COPY).seg;
   const t = total > 0n ? total : 1n;
   const h = size === "sm" ? "h-2" : "h-3.5";
   return (
@@ -47,6 +75,7 @@ export function TrustBar({ segments, total, size = "md" }: { segments: Segment[]
 }
 
 export function TrustLegend({ segments, token }: { segments: Segment[]; token?: string }) {
+  const SEG_LABEL = useCopy(COPY).seg;
   const byState = new Map<SegmentState, bigint>();
   for (const s of segments) byState.set(s.state, (byState.get(s.state) ?? 0n) + s.amount);
   const order: SegmentState[] = ["cleared", "settled", "review", "held", "disputed", "returned"];
@@ -92,6 +121,8 @@ export function ChequeFace({
   footer?: ReactNode;
   specimen?: boolean;
 }) {
+  const t = useCopy(COPY);
+  const { lang } = useLang();
   const sym = specimen ? "USDC" : symbol(token);
   return (
     <article className="guilloche relative overflow-hidden rounded-md border border-green/30 shadow-[0_1px_2px_rgb(16_20_19/0.06),0_8px_24px_-12px_rgb(31_77_62/0.25)]">
@@ -99,7 +130,10 @@ export function ChequeFace({
         <header className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-green-deep">
-              ArcDeal · Deal <span className="figures">No. {dealNo(id)}</span>
+              {t.deal}{" "}
+              <span className="figures">
+                {t.no} {dealNo(id)}
+              </span>
             </p>
             <h1 className="mt-1 text-xl font-bold tracking-tight text-balance text-ink sm:text-2xl">{title}</h1>
           </div>
@@ -109,11 +143,11 @@ export function ChequeFace({
         <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
           <div className="min-w-0 space-y-3">
             <div>
-              <p className="text-xs text-green-deep">Pay to the order of</p>
+              <p className="text-xs text-green-deep">{t.payTo}</p>
               <div className="border-b border-ink/40 pb-1 text-base font-semibold">{payee}</div>
             </div>
             <div>
-              <p className="text-xs text-green-deep">From</p>
+              <p className="text-xs text-green-deep">{t.from}</p>
               <div className="border-b border-ink/25 pb-1 text-sm text-ink-2">{payer}</div>
             </div>
           </div>
@@ -124,7 +158,7 @@ export function ChequeFace({
         </div>
 
         <p className="border-b border-ink/25 pb-1 text-sm text-ink">
-          <span className="figures">{amountInWords(total)}</span> <span className="text-ink-2">{sym}</span>
+          <span className="figures">{amountInWords(total, 6, lang)}</span> <span className="text-ink-2">{sym}</span>
         </p>
 
         <div className="space-y-2">
@@ -139,7 +173,7 @@ export function ChequeFace({
           className="pointer-events-none absolute top-1/2 left-1/2 rounded-sm border-2 border-vermilion/55 px-3 py-1 text-2xl font-bold tracking-[0.2em] text-vermilion/55"
           style={{ transform: "translate(-50%, -50%) rotate(-8deg)" }}
         >
-          SPECIMEN
+          {t.specimen}
         </span>
       )}
     </article>
