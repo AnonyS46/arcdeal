@@ -8,6 +8,13 @@ export default defineConfig({
     settings: { optimizer: { enabled: true, runs: 200 }, viaIR: true },
   },
   networks: {
+    // `npx hardhat node --network demo`: a local chain whose clock starts 40 days back, so
+    // demo jobs can be posted at different ages and the job board's "posted" filter has data.
+    demo: {
+      type: "edr-simulated",
+      chainType: "l1",
+      initialDate: new Date(Date.now() - 40 * 86_400_000),
+    },
     localhost: {
       type: "http",
       chainType: "l1",

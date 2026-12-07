@@ -32,6 +32,7 @@ describe("ArcEscrow", async () => {
   }
 
   const bal = (a: `0x${string}`) => usdc.read.balanceOf([a]);
+  const LISTING = { category: 1, level: 1, skills: "Figma, React" } as const;
 
   async function createDeal(amounts = [usd("100"), usd("300")]) {
     await escrow.write.createDeal(
@@ -45,6 +46,7 @@ describe("ArcEscrow", async () => {
         "Design + build",
         amounts.map((_, i) => `Milestone ${i + 1}`),
         amounts,
+        LISTING,
       ],
       { account: client.account },
     );
@@ -68,9 +70,33 @@ describe("ArcEscrow", async () => {
     assert.deepEqual(await escrow.read.getFreelancerDeals([freelancer.account.address]), [1n]);
   });
 
+  it("stores the listing and refuses one out of range", async () => {
+    const id = await createDeal();
+    const d = await escrow.read.getDeal([id]);
+    assert.equal(d.category, LISTING.category);
+    assert.equal(d.level, LISTING.level);
+    assert.equal(d.skills, LISTING.skills);
+
+    const args = (listing: { category: number; level: number; skills: string }) =>
+      [zeroAddress, usdc.address, zeroAddress, 24n * HOUR, 30n * DAY, "t", "d", ["a"], [usd("1")], listing] as const;
+    for (const bad of [
+      { ...LISTING, category: 12 },
+      { ...LISTING, level: 3 },
+      { ...LISTING, skills: "x".repeat(301) },
+    ]) {
+      await viem.assertions.revertWithCustomError(
+        escrow.write.createDeal(args(bad), { account: client.account }),
+        escrow,
+        "InvalidListing",
+      );
+    }
+    // The limits themselves are allowed.
+    await escrow.write.createDeal(args({ category: 11, level: 2, skills: "x".repeat(300) }), { account: client.account });
+  });
+
   async function postJob(amounts = [usd("100"), usd("300")]) {
     await escrow.write.createDeal(
-      [zeroAddress, usdc.address, zeroAddress, 24n * HOUR, 30n * DAY, "Logo", "Need a logo", amounts.map((_, i) => `M${i + 1}`), amounts],
+      [zeroAddress, usdc.address, zeroAddress, 24n * HOUR, 30n * DAY, "Logo", "Need a logo", amounts.map((_, i) => `M${i + 1}`), amounts, LISTING],
       { account: client.account },
     );
     return await escrow.read.dealCount();
@@ -188,13 +214,13 @@ describe("ArcEscrow", async () => {
   it("rejects bad inputs", async () => {
     const base = [usdc.address, zeroAddress, 24n * HOUR, 30n * DAY, "t", "d", ["a"], [usd("1")]] as const;
     await viem.assertions.revertWithCustomError(
-      escrow.write.createDeal([client.account.address, ...base], { account: client.account }),
+      escrow.write.createDeal([client.account.address, ...base, LISTING], { account: client.account }),
       escrow,
       "InvalidAddress",
     );
     await viem.assertions.revertWithCustomError(
       escrow.write.createDeal(
-        [freelancer.account.address, stranger.account.address, zeroAddress, 24n * HOUR, 30n * DAY, "t", "d", ["a"], [usd("1")]],
+        [freelancer.account.address, stranger.account.address, zeroAddress, 24n * HOUR, 30n * DAY, "t", "d", ["a"], [usd("1")], LISTING],
         { account: client.account },
       ),
       escrow,
@@ -202,7 +228,7 @@ describe("ArcEscrow", async () => {
     );
     await viem.assertions.revertWithCustomError(
       escrow.write.createDeal(
-        [freelancer.account.address, usdc.address, zeroAddress, 60n, 30n * DAY, "t", "d", ["a"], [usd("1")]],
+        [freelancer.account.address, usdc.address, zeroAddress, 60n, 30n * DAY, "t", "d", ["a"], [usd("1")], LISTING],
         { account: client.account },
       ),
       escrow,
@@ -211,7 +237,7 @@ describe("ArcEscrow", async () => {
     for (const delivery of [60n, 366n * DAY]) {
       await viem.assertions.revertWithCustomError(
         escrow.write.createDeal(
-          [freelancer.account.address, usdc.address, zeroAddress, 24n * HOUR, delivery, "t", "d", ["a"], [usd("1")]],
+          [freelancer.account.address, usdc.address, zeroAddress, 24n * HOUR, delivery, "t", "d", ["a"], [usd("1")], LISTING],
           { account: client.account },
         ),
         escrow,
@@ -220,7 +246,7 @@ describe("ArcEscrow", async () => {
     }
     await viem.assertions.revertWithCustomError(
       escrow.write.createDeal(
-        [freelancer.account.address, usdc.address, zeroAddress, 24n * HOUR, 30n * DAY, "t", "d", ["a", "b"], [usd("1")]],
+        [freelancer.account.address, usdc.address, zeroAddress, 24n * HOUR, 30n * DAY, "t", "d", ["a", "b"], [usd("1")], LISTING],
         { account: client.account },
       ),
       escrow,
@@ -233,7 +259,7 @@ describe("ArcEscrow", async () => {
     const over = "x".repeat(4001);
     const make = (title: string, description: string, milestone: string) =>
       escrow.write.createDeal(
-        [freelancer.account.address, usdc.address, zeroAddress, 24n * HOUR, 30n * DAY, title, description, [milestone], [usd("100")]],
+        [freelancer.account.address, usdc.address, zeroAddress, 24n * HOUR, 30n * DAY, title, description, [milestone], [usd("100")], LISTING],
         { account: client.account },
       );
 
@@ -767,7 +793,7 @@ describe("ArcEscrow", async () => {
   describe("arbiters", () => {
     const dealWith = (arb: `0x${string}`) =>
       escrow.write.createDeal(
-        [freelancer.account.address, usdc.address, arb, 24n * HOUR, 30n * DAY, "t", "d", ["a"], [usd("100")]],
+        [freelancer.account.address, usdc.address, arb, 24n * HOUR, 30n * DAY, "t", "d", ["a"], [usd("100")], LISTING],
         { account: client.account },
       );
 
@@ -832,7 +858,7 @@ describe("ArcEscrow", async () => {
 
       await viem.assertions.revertWithCustomError(
         escrow.write.createDeal(
-          [freelancer.account.address, usdc.address, zeroAddress, 24n * HOUR, 30n * DAY, "t", "d", ["a"], [usd("1")]],
+          [freelancer.account.address, usdc.address, zeroAddress, 24n * HOUR, 30n * DAY, "t", "d", ["a"], [usd("1")], LISTING],
           { account: client.account },
         ),
         escrow,

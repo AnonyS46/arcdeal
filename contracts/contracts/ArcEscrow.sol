@@ -62,6 +62,17 @@ contract ArcEscrow is Ownable2Step, Pausable, ReentrancyGuard {
         uint256 refundedAmount;
         string title;
         string description;
+        uint8 category; // index into the app's category list, below CATEGORY_COUNT
+        uint8 level; // experience wanted: 0 entry, 1 intermediate, 2 expert
+        string skills; // comma-separated, as typed by the client
+    }
+
+    /// @notice How a deal is listed: what kind of work, for whom, and the skills it needs.
+    ///         Only used for finding work; it changes nothing about the money.
+    struct Listing {
+        uint8 category;
+        uint8 level;
+        string skills;
     }
 
     struct Proposal {
@@ -98,6 +109,9 @@ contract ArcEscrow is Ownable2Step, Pausable, ReentrancyGuard {
     ///         milestone, link to the work, note, dispute reason, proposal letter.
     uint256 public constant MAX_TEXT_BYTES = 4_000;
     uint256 public constant MAX_PROPOSALS = 100;
+    uint8 public constant CATEGORY_COUNT = 12;
+    uint8 public constant LEVEL_COUNT = 3;
+    uint256 public constant MAX_SKILLS_BYTES = 300;
 
     // ─────────────────────────────── Storage ──────────────────────────────
 
@@ -186,6 +200,7 @@ contract ArcEscrow is Ownable2Step, Pausable, ReentrancyGuard {
     error AlreadyProposed();
     error InvalidProposal();
     error TooManyProposals();
+    error InvalidListing();
 
     // ───────────────────────────── Constructor ────────────────────────────
 
@@ -219,6 +234,7 @@ contract ArcEscrow is Ownable2Step, Pausable, ReentrancyGuard {
     ///        address must be an arbiter the platform has approved.
     /// @param reviewPeriod Time the client has to respond to each submitted milestone.
     /// @param deliveryPeriod Time the freelancer has to deliver, counted from acceptance or hiring.
+    /// @param listing Category, experience level and skills, for the job board and search.
     function createDeal(
         address freelancer,
         address token,
@@ -228,7 +244,8 @@ contract ArcEscrow is Ownable2Step, Pausable, ReentrancyGuard {
         string calldata title,
         string calldata description,
         string[] calldata milestoneDescriptions,
-        uint256[] calldata amounts
+        uint256[] calldata amounts,
+        Listing calldata listing
     ) external nonReentrant whenNotPaused returns (uint256 dealId) {
         if (freelancer == msg.sender) revert InvalidAddress();
         if (!allowedTokens[token]) revert TokenNotAllowed();
@@ -238,6 +255,10 @@ contract ArcEscrow is Ownable2Step, Pausable, ReentrancyGuard {
         }
         _checkText(title);
         _checkText(description);
+        if (
+            listing.category >= CATEGORY_COUNT || listing.level >= LEVEL_COUNT
+                || bytes(listing.skills).length > MAX_SKILLS_BYTES
+        ) revert InvalidListing();
 
         address arb = arbiter == address(0) ? defaultArbiter : arbiter;
         if (arb != defaultArbiter && !allowedArbiters[arb]) revert ArbiterNotAllowed();
@@ -260,6 +281,9 @@ contract ArcEscrow is Ownable2Step, Pausable, ReentrancyGuard {
         d.totalAmount = total;
         d.title = title;
         d.description = description;
+        d.category = listing.category;
+        d.level = listing.level;
+        d.skills = listing.skills;
 
         _clientDeals[msg.sender].push(dealId);
         if (freelancer == address(0)) _jobs.push(dealId);
