@@ -13,10 +13,17 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS;
 
-/** One stroke family for every icon in the app. */
+/**
+ * One stroke family for every icon in the app.
+ *
+ * `className` replaces the default size. The width and height attributes keep an icon at 16px
+ * when a caller passes a className without one; any size class still wins over them.
+ */
 export function Icon({ name, className = "h-4 w-4" }: { name: IconName; className?: string }) {
   return (
     <svg
+      width={16}
+      height={16}
       viewBox="0 0 20 20"
       fill="none"
       stroke="currentColor"
