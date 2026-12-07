@@ -11,7 +11,8 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 ///         accepts, submits work per milestone, and gets paid when the client
 ///         approves, when the review window lapses, or when the arbiter rules.
 ///         Work that is not delivered by the deal's deadline can be taken back
-///         by the client.
+///         by the client. A dispute the arbiter leaves unanswered is split evenly,
+///         so no path leaves the money locked.
 ///         A deal created without a freelancer is an open job: freelancers send
 ///         proposals (cover letters), and the client hires one of them.
 /// @dev Uses the ERC-20 interface of stablecoins (6 decimals on Arc). Native
@@ -66,6 +67,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         uint256 amount;
         uint64 submittedAt;
         uint64 dueAt; // 0 = the deal's deadline; set when a change request pushes it later
+        uint64 disputedAt; // when the open dispute, if any, was raised
         uint8 revisions; // change requests the client has used on this milestone
         MilestoneStatus status;
         string description;
@@ -82,6 +84,8 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     uint64 public constant MIN_DELIVERY_PERIOD = 5 minutes;
     uint64 public constant MAX_DELIVERY_PERIOD = 365 days;
     uint8 public constant MAX_REVISIONS = 3; // change requests per milestone
+    uint64 public constant DISPUTE_PERIOD = 14 days; // time the arbiter has to rule
+    uint16 public constant EXPIRED_DISPUTE_BPS = 5_000; // freelancer's share when it runs out
     uint256 public constant MAX_LETTER_BYTES = 4_000;
     uint256 public constant MAX_PROPOSALS = 100;
 
@@ -128,6 +132,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     event DisputeResolved(
         uint256 indexed dealId, uint256 indexed index, uint16 freelancerBps, uint256 toFreelancer, uint256 toClient
     );
+    event DisputeExpired(uint256 indexed dealId, uint256 indexed index, address indexed by);
     event FeeUpdated(uint16 feeBps);
     event FeeRecipientUpdated(address feeRecipient);
     event DefaultArbiterUpdated(address arbiter);
@@ -153,6 +158,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     error ReviewPeriodOver();
     error TooManyRevisions();
     error DeadlineNotReached();
+    error DisputePeriodNotOver();
     error NotOpenJob();
     error AlreadyProposed();
     error InvalidProposal();
@@ -350,15 +356,14 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         emit RevisionRequested(dealId, index, note);
     }
 
-    /// @notice Client approves and pays a milestone (also allowed before submission).
+    /// @notice Client approves and pays a milestone in full. Allowed before submission,
+    ///         and during a dispute, where it ends the dispute in the freelancer's favour.
     function approveMilestone(uint256 dealId, uint256 index) external nonReentrant exists(dealId) {
         Deal storage d = _deals[dealId];
         if (msg.sender != d.client) revert NotClient();
         if (d.status != DealStatus.Active) revert WrongDealStatus();
         Milestone storage m = _milestone(dealId, index);
-        if (m.status != MilestoneStatus.Pending && m.status != MilestoneStatus.Submitted) {
-            revert WrongMilestoneStatus();
-        }
+        if (!_unsettled(m)) revert WrongMilestoneStatus();
         _release(dealId, d, index, m, false);
     }
 
@@ -373,15 +378,14 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         _release(dealId, d, index, m, true);
     }
 
-    /// @notice Freelancer voluntarily returns a milestone's funds to the client.
+    /// @notice Freelancer voluntarily returns a milestone's funds to the client. During a
+    ///         dispute this ends it in the client's favour.
     function refundMilestone(uint256 dealId, uint256 index) external nonReentrant exists(dealId) {
         Deal storage d = _deals[dealId];
         if (msg.sender != d.freelancer) revert NotFreelancer();
         if (d.status != DealStatus.Active) revert WrongDealStatus();
         Milestone storage m = _milestone(dealId, index);
-        if (m.status != MilestoneStatus.Pending && m.status != MilestoneStatus.Submitted) {
-            revert WrongMilestoneStatus();
-        }
+        if (!_unsettled(m)) revert WrongMilestoneStatus();
         m.status = MilestoneStatus.Refunded;
         d.refundedAmount += m.amount;
         IERC20(d.token).safeTransfer(d.client, m.amount);
@@ -421,6 +425,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
             revert ReviewPeriodOver();
         }
         m.status = MilestoneStatus.Disputed;
+        m.disputedAt = uint64(block.timestamp);
         emit DisputeOpened(dealId, index, msg.sender, reason);
     }
 
@@ -436,23 +441,20 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         if (freelancerBps > BPS) revert InvalidAmount();
         Milestone storage m = _milestone(dealId, index);
         if (m.status != MilestoneStatus.Disputed) revert WrongMilestoneStatus();
+        _settle(dealId, d, index, m, freelancerBps);
+    }
 
-        m.status = MilestoneStatus.Resolved;
-        uint256 freelancerGross = (m.amount * freelancerBps) / BPS;
-        uint256 toClient = m.amount - freelancerGross;
-        uint256 fee = (freelancerGross * d.feeBps) / BPS;
-        uint256 toFreelancer = freelancerGross - fee;
-
-        d.releasedAmount += freelancerGross;
-        d.refundedAmount += toClient;
-
-        IERC20 token = IERC20(d.token);
-        if (toFreelancer > 0) token.safeTransfer(d.freelancer, toFreelancer);
-        if (fee > 0) token.safeTransfer(feeRecipient, fee);
-        if (toClient > 0) token.safeTransfer(d.client, toClient);
-
-        emit DisputeResolved(dealId, index, freelancerBps, toFreelancer, toClient);
-        _maybeComplete(dealId, d);
+    /// @notice If the arbiter has not ruled within DISPUTE_PERIOD, either party can close
+    ///         the dispute with an even split, so a silent arbiter never locks the money.
+    ///         Until someone does, the arbiter can still rule.
+    function settleExpiredDispute(uint256 dealId, uint256 index) external nonReentrant exists(dealId) {
+        Deal storage d = _deals[dealId];
+        if (msg.sender != d.client && msg.sender != d.freelancer) revert NotParty();
+        Milestone storage m = _milestone(dealId, index);
+        if (m.status != MilestoneStatus.Disputed) revert WrongMilestoneStatus();
+        if (block.timestamp < uint256(m.disputedAt) + DISPUTE_PERIOD) revert DisputePeriodNotOver();
+        emit DisputeExpired(dealId, index, msg.sender);
+        _settle(dealId, d, index, m, EXPIRED_DISPUTE_BPS);
     }
 
     // ────────────────────────────── Internals ─────────────────────────────
@@ -486,6 +488,12 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         return ps[index];
     }
 
+    /// @dev True while a milestone's money is still in escrow.
+    function _unsettled(Milestone storage m) private view returns (bool) {
+        MilestoneStatus st = m.status;
+        return st == MilestoneStatus.Pending || st == MilestoneStatus.Submitted || st == MilestoneStatus.Disputed;
+    }
+
     /// @dev True once the client's time to review a submitted milestone has run out.
     function _reviewOver(Deal storage d, Milestone storage m) private view returns (bool) {
         return block.timestamp >= uint256(m.submittedAt) + d.reviewPeriod;
@@ -509,6 +517,29 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         if (fee > 0) token.safeTransfer(feeRecipient, fee);
 
         emit MilestoneReleased(dealId, index, toFreelancer, fee, auto_);
+        _maybeComplete(dealId, d);
+    }
+
+    /// @dev Ends a dispute: `freelancerBps` of the milestone goes to the freelancer (less
+    ///      the fee), the rest back to the client.
+    function _settle(uint256 dealId, Deal storage d, uint256 index, Milestone storage m, uint16 freelancerBps)
+        private
+    {
+        m.status = MilestoneStatus.Resolved;
+        uint256 freelancerGross = (m.amount * freelancerBps) / BPS;
+        uint256 toClient = m.amount - freelancerGross;
+        uint256 fee = (freelancerGross * d.feeBps) / BPS;
+        uint256 toFreelancer = freelancerGross - fee;
+
+        d.releasedAmount += freelancerGross;
+        d.refundedAmount += toClient;
+
+        IERC20 token = IERC20(d.token);
+        if (toFreelancer > 0) token.safeTransfer(d.freelancer, toFreelancer);
+        if (fee > 0) token.safeTransfer(feeRecipient, fee);
+        if (toClient > 0) token.safeTransfer(d.client, toClient);
+
+        emit DisputeResolved(dealId, index, freelancerBps, toFreelancer, toClient);
         _maybeComplete(dealId, d);
     }
 

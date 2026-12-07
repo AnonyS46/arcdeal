@@ -491,9 +491,16 @@ describe("ArcEscrow", async () => {
     await escrow.write.acceptDeal([id], { account: freelancer.account });
     await escrow.write.submitMilestone([id, 0n, "v1"], { account: freelancer.account });
     await escrow.write.openDispute([id, 0n, "incomplete"], { account: client.account });
+    assert.ok((await escrow.read.getMilestones([id]))[0].disputedAt > 0n);
 
+    // A disputed milestone is out of the normal flow until it is settled.
     await viem.assertions.revertWithCustomError(
-      escrow.write.approveMilestone([id, 0n], { account: client.account }),
+      escrow.write.requestRevision([id, 0n, "redo"], { account: client.account }),
+      escrow,
+      "WrongMilestoneStatus",
+    );
+    await viem.assertions.revertWithCustomError(
+      escrow.write.claimMilestone([id, 0n], { account: freelancer.account }),
       escrow,
       "WrongMilestoneStatus",
     );
@@ -512,6 +519,95 @@ describe("ArcEscrow", async () => {
     const d = await escrow.read.getDeal([id]);
     assert.equal(d.status, DealStatus.Completed);
     assert.equal(d.releasedAmount + d.refundedAmount, d.totalAmount);
+  });
+
+  describe("dispute deadline", () => {
+    const FOURTEEN_DAYS = 14 * 24 * 3600;
+
+    it("a dispute the arbiter leaves unanswered is split evenly", async () => {
+      const clientStart = await bal(client.account.address);
+      const id = await createDeal([usd("1000")]);
+      await escrow.write.acceptDeal([id], { account: freelancer.account });
+      await escrow.write.submitMilestone([id, 0n, "v1"], { account: freelancer.account });
+      await escrow.write.openDispute([id, 0n, "incomplete"], { account: client.account });
+
+      await viem.assertions.revertWithCustomError(
+        escrow.write.settleExpiredDispute([id, 0n], { account: freelancer.account }),
+        escrow,
+        "DisputePeriodNotOver",
+      );
+      await networkHelpers.time.increase(FOURTEEN_DAYS);
+      await viem.assertions.revertWithCustomError(
+        escrow.write.settleExpiredDispute([id, 0n], { account: stranger.account }),
+        escrow,
+        "NotParty",
+      );
+      await viem.assertions.revertWithCustomError(
+        escrow.write.settleExpiredDispute([id, 0n], { account: arbiter.account }),
+        escrow,
+        "NotParty",
+      );
+
+      await escrow.write.settleExpiredDispute([id, 0n], { account: freelancer.account });
+      // 500 gross to the freelancer, 1% fee = 5
+      assert.equal(await bal(freelancer.account.address), usd("495"));
+      assert.equal(await bal(treasury.account.address), usd("5"));
+      assert.equal(await bal(client.account.address), clientStart - usd("500"));
+      assert.equal(await bal(escrow.address), 0n);
+      assert.equal((await escrow.read.getMilestones([id]))[0].status, MS.Resolved);
+      assert.equal((await escrow.read.getDeal([id])).status, DealStatus.Completed);
+
+      await viem.assertions.revertWithCustomError(
+        escrow.write.resolveDispute([id, 0n, 10000], { account: arbiter.account }),
+        escrow,
+        "WrongMilestoneStatus",
+      );
+    });
+
+    it("the arbiter can still rule late, as long as nobody has split it", async () => {
+      const id = await createDeal([usd("1000")]);
+      await escrow.write.acceptDeal([id], { account: freelancer.account });
+      await escrow.write.openDispute([id, 0n, "client is unreachable"], { account: freelancer.account });
+      await networkHelpers.time.increase(FOURTEEN_DAYS + 3600);
+      await escrow.write.resolveDispute([id, 0n, 10000], { account: arbiter.account });
+      assert.equal(await bal(freelancer.account.address), usd("990"));
+      await viem.assertions.revertWithCustomError(
+        escrow.write.settleExpiredDispute([id, 0n], { account: client.account }),
+        escrow,
+        "WrongMilestoneStatus",
+      );
+    });
+
+    it("either side can give way and end a dispute without the arbiter", async () => {
+      const clientStart = await bal(client.account.address);
+      const id = await createDeal();
+      await escrow.write.acceptDeal([id], { account: freelancer.account });
+      await escrow.write.submitMilestone([id, 0n, "v1"], { account: freelancer.account });
+      await escrow.write.openDispute([id, 0n, "not sure"], { account: client.account });
+      await escrow.write.openDispute([id, 1n, "scope changed"], { account: freelancer.account });
+
+      // Each side can only give way, never take: the roles are not interchangeable.
+      await viem.assertions.revertWithCustomError(
+        escrow.write.approveMilestone([id, 0n], { account: freelancer.account }),
+        escrow,
+        "NotClient",
+      );
+      await viem.assertions.revertWithCustomError(
+        escrow.write.refundMilestone([id, 1n], { account: client.account }),
+        escrow,
+        "NotFreelancer",
+      );
+
+      await escrow.write.approveMilestone([id, 0n], { account: client.account });
+      assert.equal(await bal(freelancer.account.address), usd("99"));
+      await escrow.write.refundMilestone([id, 1n], { account: freelancer.account });
+      assert.equal(await bal(client.account.address), clientStart - usd("100"));
+
+      const ms = await escrow.read.getMilestones([id]);
+      assert.equal(ms[0].status, MS.Released);
+      assert.equal(ms[1].status, MS.Refunded);
+      assert.equal((await escrow.read.getDeal([id])).status, DealStatus.Completed);
+    });
   });
 
   it("fee changes do not affect existing deals; fee is capped", async () => {
