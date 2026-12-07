@@ -18,7 +18,7 @@ const SEG_LABEL: Record<SegmentState, string> = {
   held: "Held in trust",
   review: "In review",
   cleared: "Paid out",
-  settled: "Settled by arbiter",
+  settled: "Split after a dispute",
   disputed: "In dispute",
   returned: "Returned to client",
 };

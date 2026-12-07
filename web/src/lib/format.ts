@@ -75,6 +75,18 @@ export function duration(seconds: number) {
   return `${m}m`;
 }
 
+/** A length of time as written into a deal ("30 days", "10 minutes"), not a countdown. */
+export function period(seconds: number) {
+  const units: [number, string][] = [[86400, "day"], [3600, "hour"], [60, "minute"]];
+  for (const [size, name] of units) {
+    if (seconds >= size && seconds % size === 0) {
+      const n = seconds / size;
+      return `${n} ${name}${n === 1 ? "" : "s"}`;
+    }
+  }
+  return duration(seconds);
+}
+
 export function sameAddr(a?: string, b?: string) {
   return !!a && !!b && a.toLowerCase() === b.toLowerCase();
 }

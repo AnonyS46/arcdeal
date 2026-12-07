@@ -31,10 +31,11 @@ export function Button({ variant = "primary", busy, disabled, children, classNam
   );
 }
 
-type Tone = "neutral" | "green" | "solid" | "red" | "muted";
+type Tone = "neutral" | "strong" | "green" | "solid" | "red" | "muted";
 
 const TONE: Record<Tone, string> = {
   neutral: "border-rule-strong text-ink-2",
+  strong: "border-ink-2 text-ink",
   green: "border-green/50 text-green-deep bg-tint-2",
   solid: "border-green bg-green text-white",
   red: "border-vermilion/50 text-vermilion bg-vermilion-soft",
@@ -50,6 +51,8 @@ const BADGE_TONE: Record<string, Tone> = {
   Completed: "solid",
   Cancelled: "muted",
   "Not started": "neutral",
+  "Changes requested": "neutral",
+  Overdue: "strong",
   "In review": "green",
   Paid: "solid",
   "In dispute": "red",
