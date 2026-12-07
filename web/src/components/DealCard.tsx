@@ -99,8 +99,8 @@ export function DealCard({ deal, role, me }: { deal: DealView; role: Role; me?: 
     >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <p className="figures text-xs text-ink-3">
-            {t.no} {dealNo(deal.id)}
+          <p className="text-xs text-ink-3">
+            {t.no} <span className="figures">{dealNo(deal.id)}</span>
           </p>
           <p className="truncate font-semibold text-ink group-hover:underline">{deal.title}</p>
           <p className="mt-0.5 text-sm text-ink-2">

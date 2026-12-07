@@ -131,9 +131,7 @@ export function ChequeFace({
           <div className="min-w-0">
             <p className="text-xs font-semibold text-green-deep">
               {t.deal}{" "}
-              <span className="figures">
-                {t.no} {dealNo(id)}
-              </span>
+              {t.no} <span className="figures">{dealNo(id)}</span>
             </p>
             <h1 className="mt-1 text-xl font-bold tracking-tight text-balance text-ink sm:text-2xl">{title}</h1>
           </div>
