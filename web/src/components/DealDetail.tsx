@@ -12,7 +12,9 @@ import { useCopy, useLang } from "@/lib/i18n";
 import { categoryName, levelName, parseSkills } from "@/lib/listing";
 import { useTx } from "@/lib/useTx";
 import { ChequeFace, TrustBar, type Segment, type SegmentState } from "./Cheque";
+import { DealReviews } from "./DealReviews";
 import { Icon } from "./Icon";
+import { PersonLink } from "./Person";
 import { NotDeployed } from "./NotDeployed";
 import { JobProposals } from "./Proposals";
 import { Badge, Button, inputCls, TxStatus } from "./ui";
@@ -383,10 +385,10 @@ export function DealDetail({ id }: { id: string }) {
           isJob ? (
             <span className="text-ink-2">{hiring ? t.openJob : t.noHire}</span>
           ) : (
-            <><Address addr={d.freelancer} />{you(isFreelancer)}</>
+            <><PersonLink address={d.freelancer} withRating />{you(isFreelancer)}</>
           )
         }
-        payer={<><Address addr={d.client} />{you(isClient)}</>}
+        payer={<><PersonLink address={d.client} withRating />{you(isClient)}</>}
         total={d.totalAmount}
         token={d.token}
         segments={segments}
@@ -488,6 +490,10 @@ export function DealDetail({ id }: { id: string }) {
           ))}
         </div>
       </section>
+
+      {d.status === DealStatus.Completed && !isJob && (
+        <DealReviews dealId={dealId} address={address} client={d.client} freelancer={d.freelancer} />
+      )}
 
       {activity.length > 0 && (
         <section className="space-y-3" aria-labelledby="history-heading">
