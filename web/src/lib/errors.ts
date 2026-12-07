@@ -1,4 +1,4 @@
-import { BaseError, ContractFunctionRevertedError, UserRejectedRequestError } from "viem";
+import { BaseError, ContractFunctionExecutionError, ContractFunctionRevertedError, UserRejectedRequestError } from "viem";
 
 const FRIENDLY: Record<string, string> = {
   InvalidAddress: "One of the addresses is invalid (the freelancer can't be you or the zero address).",
@@ -30,7 +30,18 @@ const FRIENDLY: Record<string, string> = {
   TooManyProposals: "This job has reached the 100-proposal limit.",
   ERC20InsufficientBalance: "Your token balance is too low.",
   ERC20InsufficientAllowance: "The escrow is not approved to spend enough tokens.",
+  SafeERC20FailedOperation: "The token refused this transfer, so nothing was changed.",
 };
+
+// withdraw() refuses on its own only when nothing is held. Every other refusal comes from the
+// token, which still will not deliver money to this wallet (a block or a pause by its issuer).
+const TOKEN_STILL_REFUSES =
+  "The token still refuses to deliver money to this wallet, so nothing was withdrawn. The payment stays held in your name. Only the token's issuer can lift a block on a wallet. Try again once that has happened.";
+
+/** True when the contract (or a token it called) refused the call, as opposed to a wallet or network problem. */
+export function isRefusal(err: unknown): boolean {
+  return err instanceof BaseError && !!err.walk((e) => e instanceof ContractFunctionRevertedError);
+}
 
 export function friendlyError(err: unknown): string {
   if (err instanceof BaseError) {
@@ -38,8 +49,16 @@ export function friendlyError(err: unknown): string {
     const revert = err.walk((e) => e instanceof ContractFunctionRevertedError);
     if (revert instanceof ContractFunctionRevertedError) {
       const name = revert.data?.errorName;
+      const call = err.walk((e) => e instanceof ContractFunctionExecutionError);
+      if (call instanceof ContractFunctionExecutionError && call.functionName === "withdraw" && name !== "NothingToWithdraw") {
+        return TOKEN_STILL_REFUSES;
+      }
       if (name && FRIENDLY[name]) return FRIENDLY[name];
+      // A plain revert("...") from a token or another contract: its own words are the best we have.
+      if (revert.reason && revert.reason !== "execution reverted") return `Transaction reverted: ${revert.reason}`;
       if (name) return `Transaction reverted: ${name}`;
+      // An error that is not in ArcDeal's ABI, usually a token's own.
+      return `A contract refused this transaction with an error ArcDeal does not recognise${revert.signature ? ` (${revert.signature})` : ""}. Nothing was changed.`;
     }
     return err.shortMessage;
   }
