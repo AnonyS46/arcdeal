@@ -61,6 +61,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     struct Milestone {
         uint256 amount;
         uint64 submittedAt;
+        uint8 revisions; // change requests the client has used on this milestone
         MilestoneStatus status;
         string description;
         string deliverable;
@@ -73,6 +74,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     uint256 public constant MAX_MILESTONES = 20;
     uint64 public constant MIN_REVIEW_PERIOD = 5 minutes;
     uint64 public constant MAX_REVIEW_PERIOD = 30 days;
+    uint8 public constant MAX_REVISIONS = 3; // change requests per milestone
     uint256 public constant MAX_LETTER_BYTES = 4_000;
     uint256 public constant MAX_PROPOSALS = 100;
 
@@ -139,6 +141,8 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     error WrongDealStatus();
     error WrongMilestoneStatus();
     error ReviewPeriodNotOver();
+    error ReviewPeriodOver();
+    error TooManyRevisions();
     error NotOpenJob();
     error AlreadyProposed();
     error InvalidProposal();
@@ -202,6 +206,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
                 Milestone({
                     amount: amounts[i],
                     submittedAt: 0,
+                    revisions: 0,
                     status: MilestoneStatus.Pending,
                     description: milestoneDescriptions[i],
                     deliverable: ""
@@ -323,13 +328,18 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         emit MilestoneSubmitted(dealId, index, deliverable);
     }
 
-    /// @notice Client sends a submitted milestone back for more work.
+    /// @notice Client sends a submitted milestone back for more work. Only while the
+    ///         review window is open, and at most MAX_REVISIONS times per milestone;
+    ///         after that the client either pays or opens a dispute.
     function requestRevision(uint256 dealId, uint256 index, string calldata note) external exists(dealId) {
         Deal storage d = _deals[dealId];
         if (msg.sender != d.client) revert NotClient();
         if (d.status != DealStatus.Active) revert WrongDealStatus();
         Milestone storage m = _milestone(dealId, index);
         if (m.status != MilestoneStatus.Submitted) revert WrongMilestoneStatus();
+        if (_reviewOver(d, m)) revert ReviewPeriodOver();
+        if (m.revisions >= MAX_REVISIONS) revert TooManyRevisions();
+        m.revisions += 1;
         m.status = MilestoneStatus.Pending;
         m.submittedAt = 0;
         emit RevisionRequested(dealId, index, note);
@@ -354,7 +364,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         if (d.status != DealStatus.Active) revert WrongDealStatus();
         Milestone storage m = _milestone(dealId, index);
         if (m.status != MilestoneStatus.Submitted) revert WrongMilestoneStatus();
-        if (block.timestamp < uint256(m.submittedAt) + d.reviewPeriod) revert ReviewPeriodNotOver();
+        if (!_reviewOver(d, m)) revert ReviewPeriodNotOver();
         _release(dealId, d, index, m, true);
     }
 
@@ -374,7 +384,9 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         _maybeComplete(dealId, d);
     }
 
-    /// @notice Either party escalates an unsettled milestone to the arbiter.
+    /// @notice Either party escalates an unsettled milestone to the arbiter. The client
+    ///         must object to delivered work inside the review window: once it has
+    ///         lapsed, the payment is the freelancer's to claim.
     function openDispute(uint256 dealId, uint256 index, string calldata reason) external exists(dealId) {
         Deal storage d = _deals[dealId];
         if (msg.sender != d.client && msg.sender != d.freelancer) revert NotParty();
@@ -382,6 +394,9 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         Milestone storage m = _milestone(dealId, index);
         if (m.status != MilestoneStatus.Pending && m.status != MilestoneStatus.Submitted) {
             revert WrongMilestoneStatus();
+        }
+        if (msg.sender == d.client && m.status == MilestoneStatus.Submitted && _reviewOver(d, m)) {
+            revert ReviewPeriodOver();
         }
         m.status = MilestoneStatus.Disputed;
         emit DisputeOpened(dealId, index, msg.sender, reason);
@@ -430,6 +445,11 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         Proposal[] storage ps = _proposals[dealId];
         if (index >= ps.length) revert InvalidProposal();
         return ps[index];
+    }
+
+    /// @dev True once the client's time to review a submitted milestone has run out.
+    function _reviewOver(Deal storage d, Milestone storage m) private view returns (bool) {
+        return block.timestamp >= uint256(m.submittedAt) + d.reviewPeriod;
     }
 
     function _release(uint256 dealId, Deal storage d, uint256 index, Milestone storage m, bool auto_) private {

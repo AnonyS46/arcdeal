@@ -290,9 +290,67 @@ describe("ArcEscrow", async () => {
     await escrow.write.requestRevision([id, 0n, "fix colors"], { account: client.account });
     let ms = await escrow.read.getMilestones([id]);
     assert.equal(ms[0].status, MS.Pending);
+    assert.equal(ms[0].revisions, 1);
     await escrow.write.submitMilestone([id, 0n, "v2"], { account: freelancer.account });
     ms = await escrow.read.getMilestones([id]);
     assert.equal(ms[0].deliverable, "v2");
+  });
+
+  it("a milestone allows three change requests, then the client pays or disputes", async () => {
+    const id = await createDeal();
+    await escrow.write.acceptDeal([id], { account: freelancer.account });
+    for (let round = 1; round <= 3; round++) {
+      await escrow.write.submitMilestone([id, 0n, `v${round}`], { account: freelancer.account });
+      await escrow.write.requestRevision([id, 0n, "again"], { account: client.account });
+    }
+    await escrow.write.submitMilestone([id, 0n, "v4"], { account: freelancer.account });
+    await viem.assertions.revertWithCustomError(
+      escrow.write.requestRevision([id, 0n, "once more"], { account: client.account }),
+      escrow,
+      "TooManyRevisions",
+    );
+    assert.equal((await escrow.read.getMilestones([id]))[0].revisions, 3);
+
+    // The limit is per milestone, and the client's other two options stay open.
+    await escrow.write.submitMilestone([id, 1n, "v1"], { account: freelancer.account });
+    await escrow.write.requestRevision([id, 1n, "fix"], { account: client.account });
+    await escrow.write.approveMilestone([id, 0n], { account: client.account });
+    assert.equal(await bal(freelancer.account.address), usd("99"));
+  });
+
+  it("the client cannot object once the review window has lapsed", async () => {
+    const id = await createDeal();
+    await escrow.write.acceptDeal([id], { account: freelancer.account });
+    await escrow.write.submitMilestone([id, 0n, "v1"], { account: freelancer.account });
+    await networkHelpers.time.increase(24 * 3600);
+
+    await viem.assertions.revertWithCustomError(
+      escrow.write.requestRevision([id, 0n, "too late"], { account: client.account }),
+      escrow,
+      "ReviewPeriodOver",
+    );
+    await viem.assertions.revertWithCustomError(
+      escrow.write.openDispute([id, 0n, "too late"], { account: client.account }),
+      escrow,
+      "ReviewPeriodOver",
+    );
+    // Work that was never delivered can still be disputed, and the payment is claimable.
+    await escrow.write.openDispute([id, 1n, "nothing delivered"], { account: client.account });
+    await escrow.write.claimMilestone([id, 0n], { account: freelancer.account });
+    assert.equal(await bal(freelancer.account.address), usd("99"));
+  });
+
+  it("the freelancer can dispute at any time; the client can inside the window", async () => {
+    const id = await createDeal();
+    await escrow.write.acceptDeal([id], { account: freelancer.account });
+    await escrow.write.submitMilestone([id, 0n, "v1"], { account: freelancer.account });
+    await escrow.write.submitMilestone([id, 1n, "v1"], { account: freelancer.account });
+    await escrow.write.openDispute([id, 0n, "not what we agreed"], { account: client.account });
+    await networkHelpers.time.increase(24 * 3600);
+    await escrow.write.openDispute([id, 1n, "client went quiet"], { account: freelancer.account });
+    const ms = await escrow.read.getMilestones([id]);
+    assert.equal(ms[0].status, MS.Disputed);
+    assert.equal(ms[1].status, MS.Disputed);
   });
 
   it("freelancer can claim after the review period lapses", async () => {
