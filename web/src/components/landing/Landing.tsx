@@ -16,13 +16,18 @@ const SIDES = [
   },
   {
     when: "When work is delivered",
-    client: "Approve to pay the milestone, or send it back with a note asking for changes.",
+    client: "Approve to pay the milestone, or send it back with a note asking for changes, up to three times.",
     freelancer: "Submit a link to the work. If the client stays silent past the review period, you claim the milestone yourself.",
   },
   {
-    when: "When something goes wrong",
-    client: "Open a dispute on any milestone that has not been paid. The arbiter decides how it is split.",
-    freelancer: "Open a dispute too. Or, if you cannot finish a milestone, hand its money back to the client.",
+    when: "When work is late",
+    client: "Every deal sets a delivery deadline. If a milestone is not delivered by then, you can take its money back.",
+    freelancer: "You can still deliver after the deadline, until the client takes the money back. A request for changes always leaves you time to redo the work.",
+  },
+  {
+    when: "When you disagree",
+    client: "Open a dispute on a milestone until its review period ends. The arbiter decides how it is split. With no decision in 14 days, either side can split it evenly.",
+    freelancer: "Open a dispute on any unpaid milestone, under the same 14-day rule. Or, if you cannot finish a milestone, hand its money back to the client.",
   },
 ];
 

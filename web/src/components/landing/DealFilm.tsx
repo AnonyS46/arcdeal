@@ -9,9 +9,9 @@ import { useChequeScene } from "./useChequeScene";
 const STEPS = [
   ["The client funds the deal", "The whole budget, in USDC or EURC, is locked before any work starts. Name a freelancer you already know, or post it as an open job."],
   ["Freelancers apply, the client hires", "On an open job, freelancers send a short proposal letter. The client reads them and hires one. Only that freelancer can deliver."],
-  ["The freelancer delivers", "Each milestone is submitted with a link to the work."],
+  ["The freelancer delivers", "Each milestone is submitted with a link to the work. The deal sets a delivery deadline: if a milestone is late, the client can take its money back."],
   ["The milestone is paid", "When the client approves, that milestone is paid out in under a second. If the client does not answer within the review period, the freelancer can claim it."],
-  ["Disagreements are split fairly", "Either side can open a dispute. A neutral arbiter decides what share goes to each side."],
+  ["Disagreements are split fairly", "Either side can open a dispute. A neutral arbiter decides what share goes to each side. With no decision in 14 days, either side can split the milestone evenly."],
 ];
 const LAST = STEPS.length - 1;
 
