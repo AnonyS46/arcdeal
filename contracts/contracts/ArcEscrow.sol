@@ -10,6 +10,8 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 /// @notice A client locks USDC/EURC for a list of milestones. The freelancer
 ///         accepts, submits work per milestone, and gets paid when the client
 ///         approves, when the review window lapses, or when the arbiter rules.
+///         Work that is not delivered by the deal's deadline can be taken back
+///         by the client.
 ///         A deal created without a freelancer is an open job: freelancers send
 ///         proposals (cover letters), and the client hires one of them.
 /// @dev Uses the ERC-20 interface of stablecoins (6 decimals on Arc). Native
@@ -41,7 +43,9 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         address arbiter;
         address token;
         uint64 createdAt;
+        uint64 startedAt; // when the freelancer accepted or was hired; 0 until then
         uint64 reviewPeriod;
+        uint64 deliveryPeriod; // time to deliver every milestone, counted from startedAt
         uint16 feeBps;
         DealStatus status;
         uint256 totalAmount;
@@ -61,6 +65,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     struct Milestone {
         uint256 amount;
         uint64 submittedAt;
+        uint64 dueAt; // 0 = the deal's deadline; set when a change request pushes it later
         uint8 revisions; // change requests the client has used on this milestone
         MilestoneStatus status;
         string description;
@@ -74,6 +79,8 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     uint256 public constant MAX_MILESTONES = 20;
     uint64 public constant MIN_REVIEW_PERIOD = 5 minutes;
     uint64 public constant MAX_REVIEW_PERIOD = 30 days;
+    uint64 public constant MIN_DELIVERY_PERIOD = 5 minutes;
+    uint64 public constant MAX_DELIVERY_PERIOD = 365 days;
     uint8 public constant MAX_REVISIONS = 3; // change requests per milestone
     uint256 public constant MAX_LETTER_BYTES = 4_000;
     uint256 public constant MAX_PROPOSALS = 100;
@@ -116,6 +123,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     event RevisionRequested(uint256 indexed dealId, uint256 indexed index, string note);
     event MilestoneReleased(uint256 indexed dealId, uint256 indexed index, uint256 toFreelancer, uint256 fee, bool auto_);
     event MilestoneRefunded(uint256 indexed dealId, uint256 indexed index, uint256 amount);
+    event MilestoneReclaimed(uint256 indexed dealId, uint256 indexed index, uint256 amount);
     event DisputeOpened(uint256 indexed dealId, uint256 indexed index, address indexed by, string reason);
     event DisputeResolved(
         uint256 indexed dealId, uint256 indexed index, uint16 freelancerBps, uint256 toFreelancer, uint256 toClient
@@ -131,6 +139,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     error InvalidAmount();
     error InvalidMilestones();
     error InvalidReviewPeriod();
+    error InvalidDeliveryPeriod();
     error InvalidFee();
     error TokenNotAllowed();
     error DealNotFound();
@@ -143,6 +152,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     error ReviewPeriodNotOver();
     error ReviewPeriodOver();
     error TooManyRevisions();
+    error DeadlineNotReached();
     error NotOpenJob();
     error AlreadyProposed();
     error InvalidProposal();
@@ -177,11 +187,14 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     /// @notice Create and fund a deal. Caller must approve `sum(amounts)` first.
     /// @param freelancer Pass address(0) to post an open job that freelancers apply to.
     /// @param arbiter Pass address(0) to use the platform's default arbiter.
+    /// @param reviewPeriod Time the client has to respond to each submitted milestone.
+    /// @param deliveryPeriod Time the freelancer has to deliver, counted from acceptance or hiring.
     function createDeal(
         address freelancer,
         address token,
         address arbiter,
         uint64 reviewPeriod,
+        uint64 deliveryPeriod,
         string calldata title,
         string calldata description,
         string[] calldata milestoneDescriptions,
@@ -190,45 +203,30 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         if (freelancer == msg.sender) revert InvalidAddress();
         if (!allowedTokens[token]) revert TokenNotAllowed();
         if (reviewPeriod < MIN_REVIEW_PERIOD || reviewPeriod > MAX_REVIEW_PERIOD) revert InvalidReviewPeriod();
-        uint256 n = amounts.length;
-        if (n == 0 || n > MAX_MILESTONES || n != milestoneDescriptions.length) revert InvalidMilestones();
+        if (deliveryPeriod < MIN_DELIVERY_PERIOD || deliveryPeriod > MAX_DELIVERY_PERIOD) {
+            revert InvalidDeliveryPeriod();
+        }
 
         address arb = arbiter == address(0) ? defaultArbiter : arbiter;
         if (arb == msg.sender || (freelancer != address(0) && arb == freelancer)) revert InvalidAddress();
 
         dealId = ++dealCount;
-        uint256 total;
-        Milestone[] storage ms = _milestones[dealId];
-        for (uint256 i; i < n; ++i) {
-            if (amounts[i] == 0) revert InvalidAmount();
-            total += amounts[i];
-            ms.push(
-                Milestone({
-                    amount: amounts[i],
-                    submittedAt: 0,
-                    revisions: 0,
-                    status: MilestoneStatus.Pending,
-                    description: milestoneDescriptions[i],
-                    deliverable: ""
-                })
-            );
-        }
+        uint256 total = _addMilestones(dealId, milestoneDescriptions, amounts);
 
-        _deals[dealId] = Deal({
-            client: msg.sender,
-            freelancer: freelancer,
-            arbiter: arb,
-            token: token,
-            createdAt: uint64(block.timestamp),
-            reviewPeriod: reviewPeriod,
-            feeBps: feeBps,
-            status: DealStatus.Open,
-            totalAmount: total,
-            releasedAmount: 0,
-            refundedAmount: 0,
-            title: title,
-            description: description
-        });
+        // Everything not set here starts at zero: status Open, nothing paid or refunded,
+        // and no start time until the freelancer accepts or is hired.
+        Deal storage d = _deals[dealId];
+        d.client = msg.sender;
+        d.freelancer = freelancer;
+        d.arbiter = arb;
+        d.token = token;
+        d.createdAt = uint64(block.timestamp);
+        d.reviewPeriod = reviewPeriod;
+        d.deliveryPeriod = deliveryPeriod;
+        d.feeBps = feeBps;
+        d.totalAmount = total;
+        d.title = title;
+        d.description = description;
 
         _clientDeals[msg.sender].push(dealId);
         if (freelancer == address(0)) _jobs.push(dealId);
@@ -236,15 +234,17 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         _arbiterDeals[arb].push(dealId);
 
         IERC20(token).safeTransferFrom(msg.sender, address(this), total);
-        emit DealCreated(dealId, msg.sender, freelancer, token, total, n);
+        emit DealCreated(dealId, msg.sender, freelancer, token, total, amounts.length);
     }
 
-    /// @notice Freelancer accepts the terms; the client can no longer cancel.
+    /// @notice Freelancer accepts the terms; the client can no longer cancel and
+    ///         the delivery clock starts.
     function acceptDeal(uint256 dealId) external exists(dealId) {
         Deal storage d = _deals[dealId];
         if (msg.sender != d.freelancer) revert NotFreelancer();
         if (d.status != DealStatus.Open) revert WrongDealStatus();
         d.status = DealStatus.Active;
+        d.startedAt = uint64(block.timestamp);
         emit DealAccepted(dealId);
     }
 
@@ -306,6 +306,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         if (p.withdrawn) revert InvalidProposal();
         d.freelancer = p.freelancer;
         d.status = DealStatus.Active;
+        d.startedAt = uint64(block.timestamp);
         _freelancerDeals[p.freelancer].push(dealId);
         emit FreelancerHired(dealId, index, p.freelancer);
         emit DealAccepted(dealId);
@@ -342,6 +343,10 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         m.revisions += 1;
         m.status = MilestoneStatus.Pending;
         m.submittedAt = 0;
+        // The freelancer gets at least one more review period to redo the work, so a
+        // change request made near the deadline cannot be followed by a reclaim.
+        uint256 redoBy = block.timestamp + d.reviewPeriod;
+        if (redoBy > _dueAt(d, m)) m.dueAt = uint64(redoBy);
         emit RevisionRequested(dealId, index, note);
     }
 
@@ -381,6 +386,23 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         d.refundedAmount += m.amount;
         IERC20(d.token).safeTransfer(d.client, m.amount);
         emit MilestoneRefunded(dealId, index, m.amount);
+        _maybeComplete(dealId, d);
+    }
+
+    /// @notice Client takes back a milestone that was not delivered by its deadline.
+    ///         A late delivery is still accepted for as long as the client has not
+    ///         done this; delivered work is never reclaimable.
+    function reclaimMilestone(uint256 dealId, uint256 index) external nonReentrant exists(dealId) {
+        Deal storage d = _deals[dealId];
+        if (msg.sender != d.client) revert NotClient();
+        if (d.status != DealStatus.Active) revert WrongDealStatus();
+        Milestone storage m = _milestone(dealId, index);
+        if (m.status != MilestoneStatus.Pending) revert WrongMilestoneStatus();
+        if (block.timestamp <= _dueAt(d, m)) revert DeadlineNotReached();
+        m.status = MilestoneStatus.Refunded;
+        d.refundedAmount += m.amount;
+        IERC20(d.token).safeTransfer(d.client, m.amount);
+        emit MilestoneReclaimed(dealId, index, m.amount);
         _maybeComplete(dealId, d);
     }
 
@@ -441,6 +463,23 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         return ms[index];
     }
 
+    /// @dev Stores a new deal's milestones (all Pending) and returns their sum.
+    function _addMilestones(uint256 dealId, string[] calldata descriptions, uint256[] calldata amounts)
+        private
+        returns (uint256 total)
+    {
+        uint256 n = amounts.length;
+        if (n == 0 || n > MAX_MILESTONES || n != descriptions.length) revert InvalidMilestones();
+        Milestone[] storage ms = _milestones[dealId];
+        for (uint256 i; i < n; ++i) {
+            if (amounts[i] == 0) revert InvalidAmount();
+            total += amounts[i];
+            Milestone storage m = ms.push();
+            m.amount = amounts[i];
+            m.description = descriptions[i];
+        }
+    }
+
     function _proposal(uint256 dealId, uint256 index) private view returns (Proposal storage) {
         Proposal[] storage ps = _proposals[dealId];
         if (index >= ps.length) revert InvalidProposal();
@@ -450,6 +489,13 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     /// @dev True once the client's time to review a submitted milestone has run out.
     function _reviewOver(Deal storage d, Milestone storage m) private view returns (bool) {
         return block.timestamp >= uint256(m.submittedAt) + d.reviewPeriod;
+    }
+
+    /// @dev When a milestone must be delivered by: the deal's own deadline, or later
+    ///      if a change request extended it. Only meaningful once the deal has started.
+    function _dueAt(Deal storage d, Milestone storage m) private view returns (uint256) {
+        uint256 dealDue = uint256(d.startedAt) + d.deliveryPeriod;
+        return m.dueAt > dealDue ? m.dueAt : dealDue;
     }
 
     function _release(uint256 dealId, Deal storage d, uint256 index, Milestone storage m, bool auto_) private {

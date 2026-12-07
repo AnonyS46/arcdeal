@@ -5,6 +5,7 @@ import { getAddress, parseUnits, zeroAddress } from "viem";
 
 const usd = (n: string) => parseUnits(n, 6);
 const HOUR = 3600n;
+const DAY = 24n * HOUR;
 
 enum DealStatus { Open, Active, Completed, Cancelled }
 enum MS { Pending, Submitted, Released, Disputed, Resolved, Refunded }
@@ -39,6 +40,7 @@ describe("ArcEscrow", async () => {
         usdc.address,
         zeroAddress,
         24n * HOUR,
+        30n * DAY,
         "Landing page",
         "Design + build",
         amounts.map((_, i) => `Milestone ${i + 1}`),
@@ -58,6 +60,8 @@ describe("ArcEscrow", async () => {
     const d = await escrow.read.getDeal([id]);
     assert.equal(d.totalAmount, usd("400"));
     assert.equal(d.status, DealStatus.Open);
+    assert.equal(d.deliveryPeriod, 30n * DAY);
+    assert.equal(d.startedAt, 0n);
     assert.equal(getAddress(d.arbiter), getAddress(arbiter.account.address));
     assert.equal(await bal(escrow.address), usd("400"));
     assert.deepEqual(await escrow.read.getClientDeals([client.account.address]), [1n]);
@@ -66,7 +70,7 @@ describe("ArcEscrow", async () => {
 
   async function postJob(amounts = [usd("100"), usd("300")]) {
     await escrow.write.createDeal(
-      [zeroAddress, usdc.address, zeroAddress, 24n * HOUR, "Logo", "Need a logo", amounts.map((_, i) => `M${i + 1}`), amounts],
+      [zeroAddress, usdc.address, zeroAddress, 24n * HOUR, 30n * DAY, "Logo", "Need a logo", amounts.map((_, i) => `M${i + 1}`), amounts],
       { account: client.account },
     );
     return await escrow.read.dealCount();
@@ -182,7 +186,7 @@ describe("ArcEscrow", async () => {
   });
 
   it("rejects bad inputs", async () => {
-    const base = [usdc.address, zeroAddress, 24n * HOUR, "t", "d", ["a"], [usd("1")]] as const;
+    const base = [usdc.address, zeroAddress, 24n * HOUR, 30n * DAY, "t", "d", ["a"], [usd("1")]] as const;
     await viem.assertions.revertWithCustomError(
       escrow.write.createDeal([client.account.address, ...base], { account: client.account }),
       escrow,
@@ -190,7 +194,7 @@ describe("ArcEscrow", async () => {
     );
     await viem.assertions.revertWithCustomError(
       escrow.write.createDeal(
-        [freelancer.account.address, stranger.account.address, zeroAddress, 24n * HOUR, "t", "d", ["a"], [usd("1")]],
+        [freelancer.account.address, stranger.account.address, zeroAddress, 24n * HOUR, 30n * DAY, "t", "d", ["a"], [usd("1")]],
         { account: client.account },
       ),
       escrow,
@@ -198,15 +202,25 @@ describe("ArcEscrow", async () => {
     );
     await viem.assertions.revertWithCustomError(
       escrow.write.createDeal(
-        [freelancer.account.address, usdc.address, zeroAddress, 60n, "t", "d", ["a"], [usd("1")]],
+        [freelancer.account.address, usdc.address, zeroAddress, 60n, 30n * DAY, "t", "d", ["a"], [usd("1")]],
         { account: client.account },
       ),
       escrow,
       "InvalidReviewPeriod",
     );
+    for (const delivery of [60n, 366n * DAY]) {
+      await viem.assertions.revertWithCustomError(
+        escrow.write.createDeal(
+          [freelancer.account.address, usdc.address, zeroAddress, 24n * HOUR, delivery, "t", "d", ["a"], [usd("1")]],
+          { account: client.account },
+        ),
+        escrow,
+        "InvalidDeliveryPeriod",
+      );
+    }
     await viem.assertions.revertWithCustomError(
       escrow.write.createDeal(
-        [freelancer.account.address, usdc.address, zeroAddress, 24n * HOUR, "t", "d", ["a", "b"], [usd("1")]],
+        [freelancer.account.address, usdc.address, zeroAddress, 24n * HOUR, 30n * DAY, "t", "d", ["a", "b"], [usd("1")]],
         { account: client.account },
       ),
       escrow,
@@ -365,6 +379,101 @@ describe("ArcEscrow", async () => {
     await networkHelpers.time.increase(24 * 3600);
     await escrow.write.claimMilestone([id, 0n], { account: freelancer.account });
     assert.equal(await bal(freelancer.account.address), usd("99"));
+  });
+
+  describe("delivery deadline", () => {
+    const THIRTY_DAYS = 30 * 24 * 3600;
+
+    it("the client takes back a milestone that was not delivered in time", async () => {
+      const before = await bal(client.account.address);
+      const id = await createDeal();
+      await escrow.write.acceptDeal([id], { account: freelancer.account });
+      assert.ok((await escrow.read.getDeal([id])).startedAt > 0n);
+      await escrow.write.submitMilestone([id, 0n, "v1"], { account: freelancer.account });
+
+      await viem.assertions.revertWithCustomError(
+        escrow.write.reclaimMilestone([id, 1n], { account: client.account }),
+        escrow,
+        "DeadlineNotReached",
+      );
+      await networkHelpers.time.increase(THIRTY_DAYS + 1);
+      await viem.assertions.revertWithCustomError(
+        escrow.write.reclaimMilestone([id, 1n], { account: freelancer.account }),
+        escrow,
+        "NotClient",
+      );
+      // Delivered work is never reclaimable, however late the client looks at it.
+      await viem.assertions.revertWithCustomError(
+        escrow.write.reclaimMilestone([id, 0n], { account: client.account }),
+        escrow,
+        "WrongMilestoneStatus",
+      );
+
+      await escrow.write.reclaimMilestone([id, 1n], { account: client.account });
+      assert.equal((await escrow.read.getMilestones([id]))[1].status, MS.Refunded);
+      assert.equal(await bal(client.account.address), before - usd("100"));
+
+      await escrow.write.claimMilestone([id, 0n], { account: freelancer.account });
+      assert.equal(await bal(freelancer.account.address), usd("99"));
+      assert.equal(await bal(escrow.address), 0n);
+      assert.equal((await escrow.read.getDeal([id])).status, DealStatus.Completed);
+    });
+
+    it("a late delivery is accepted until the client takes the money back", async () => {
+      const id = await createDeal([usd("100")]);
+      await escrow.write.acceptDeal([id], { account: freelancer.account });
+      await networkHelpers.time.increase(THIRTY_DAYS + 1);
+      await escrow.write.submitMilestone([id, 0n, "late but done"], { account: freelancer.account });
+      await viem.assertions.revertWithCustomError(
+        escrow.write.reclaimMilestone([id, 0n], { account: client.account }),
+        escrow,
+        "WrongMilestoneStatus",
+      );
+      await escrow.write.approveMilestone([id, 0n], { account: client.account });
+      assert.equal(await bal(freelancer.account.address), usd("99"));
+    });
+
+    it("the clock starts at hiring, not when the job was posted", async () => {
+      const id = await postJob([usd("100")]);
+      await networkHelpers.time.increase(THIRTY_DAYS + 1);
+      await escrow.write.submitProposal([id, "hi"], { account: freelancer.account });
+      await escrow.write.hireFreelancer([id, 0n], { account: client.account });
+      await viem.assertions.revertWithCustomError(
+        escrow.write.reclaimMilestone([id, 0n], { account: client.account }),
+        escrow,
+        "DeadlineNotReached",
+      );
+      await networkHelpers.time.increase(THIRTY_DAYS + 1);
+      await escrow.write.reclaimMilestone([id, 0n], { account: client.account });
+      assert.equal((await escrow.read.getDeal([id])).status, DealStatus.Completed);
+    });
+
+    it("a change request near the deadline leaves time to redo the work", async () => {
+      const id = await createDeal([usd("100")]);
+      await escrow.write.acceptDeal([id], { account: freelancer.account });
+      await networkHelpers.time.increase(THIRTY_DAYS - 3600);
+      await escrow.write.submitMilestone([id, 0n, "v1"], { account: freelancer.account });
+      await escrow.write.requestRevision([id, 0n, "redo"], { account: client.account });
+      assert.ok((await escrow.read.getMilestones([id]))[0].dueAt > 0n);
+
+      // Two hours later the deal's own deadline has passed, but this milestone's has not.
+      await networkHelpers.time.increase(2 * 3600);
+      await viem.assertions.revertWithCustomError(
+        escrow.write.reclaimMilestone([id, 0n], { account: client.account }),
+        escrow,
+        "DeadlineNotReached",
+      );
+      await networkHelpers.time.increase(24 * 3600);
+      await escrow.write.reclaimMilestone([id, 0n], { account: client.account });
+    });
+
+    it("an early change request does not move the deadline", async () => {
+      const id = await createDeal([usd("100")]);
+      await escrow.write.acceptDeal([id], { account: freelancer.account });
+      await escrow.write.submitMilestone([id, 0n, "v1"], { account: freelancer.account });
+      await escrow.write.requestRevision([id, 0n, "redo"], { account: client.account });
+      assert.equal((await escrow.read.getMilestones([id]))[0].dueAt, 0n);
+    });
   });
 
   it("freelancer refund completes the deal", async () => {
