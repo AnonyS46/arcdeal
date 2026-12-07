@@ -53,8 +53,10 @@ Hợp đồng giữ tiền và áp cùng một bộ luật cho cả hai bên.
 
 ## Giao diện web
 
-- Trang chủ: khi chưa nối ví là trang giới thiệu cách hoạt động. Khi đã nối ví là danh sách deal với bốn tab: "I'm paying", "I'm getting paid", "My proposals", "I'm arbiter".
-- `/jobs` (Find work): các job mở đã khoá đủ tiền, freelancer gửi thư ứng tuyển.
+- Trang chủ `/`: luôn là trang giới thiệu, kể cả khi đã nối ví (lúc đó có thêm link "Your deals").
+- `/deals`: danh sách deal của ví đang nối, với bốn tab: "I'm paying", "I'm getting paid", "My proposals", "I'm arbiter". Chưa nối ví thì trang mời nối ví.
+- `/jobs` (Find work): các job mở đã khoá đủ tiền, có ô tìm kiếm, lọc theo USDC/EURC, sắp xếp (mới nhất, ngân sách cao nhất, ít đề xuất nhất), và phần giải thích cách ứng tuyển. Freelancer gửi thư ứng tuyển ở trang của từng job.
+- Nút EN/VI trên thanh đầu trang đổi ngôn ngữ toàn bộ web, kể cả cửa sổ chọn ví. Lựa chọn được lưu trong trình duyệt; lần đầu thì theo ngôn ngữ của trình duyệt.
 - `/deals/new`: tạo deal qua hai lần xác nhận trong ví: cho phép hợp đồng chuyển token, rồi khoá tiền và tạo deal.
 - `/deals/[id]`: tấm séc của deal, từng milestone với hạn giao, thời gian xem xét, số lần đã yêu cầu sửa và tranh chấp, các nút hành động theo vai của ví đang nối, và lịch sử event on-chain.
 - Trên mọi trang: nếu hợp đồng đang giữ hộ tiền cho ví đang nối thì có khung báo số tiền kèm nút rút.
