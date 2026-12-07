@@ -70,9 +70,19 @@ export function Badge({ label }: { label: string }) {
   );
 }
 
+/** Link to a transaction on the block explorer. Renders nothing on a chain without one (the local test chain). */
+export function ProofLink({ hash }: { hash: string }) {
+  const link = explorerTx(hash);
+  if (!link) return null;
+  return (
+    <a href={link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-ink-3 underline hover:text-ink">
+      Proof on explorer <Icon name="external" className="h-3.5 w-3.5" />
+    </a>
+  );
+}
+
 export function TxStatus({ error, pending, hash }: { error?: string | null; pending?: string | null; hash?: string | null }) {
   if (!error && !pending && !hash) return null;
-  const link = hash ? explorerTx(hash) : undefined;
   return (
     <div className="text-sm" role="status" aria-live="polite">
       {pending && (
@@ -91,11 +101,7 @@ export function TxStatus({ error, pending, hash }: { error?: string | null; pend
         <p className="flex items-center gap-2 text-green-deep">
           <Icon name="check" />
           Done.
-          {link && (
-            <a href={link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-ink-3 underline hover:text-ink">
-              Proof on explorer <Icon name="external" className="h-3.5 w-3.5" />
-            </a>
-          )}
+          <ProofLink hash={hash} />
         </p>
       )}
     </div>
