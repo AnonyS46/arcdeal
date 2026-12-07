@@ -12,6 +12,8 @@ web/         Next.js 16 + wagmi + RainbowKit: giao diện dApp
 ```
 
 - `contracts/contracts/ArcEscrow.sol`: toàn bộ luật giữ và trả tiền, xem mục dưới.
+- `contracts/contracts/ArcProfiles.sol`: mỗi ví tự viết hồ sơ của mình (tên, tiêu đề, giới thiệu, kỹ năng, liên hệ). Không đụng tới tiền.
+- `contracts/contracts/ArcReviews.sol`: khi một deal đã xong, khách hàng và freelancer chấm nhau 1–5 sao kèm nhận xét, mỗi bên một lần. Hợp đồng đọc trạng thái deal từ ArcEscrow, nên chỉ người trong deal đã xong mới đánh giá được.
 - `contracts/scripts/deploy.ts`: trên Arc dùng USDC/EURC chính thức, trên local thì deploy token giả. Script ghi địa chỉ vào `web/src/config/deployments.json`.
 - `web/`: giao diện, đọc thẳng từ hợp đồng, không có máy chủ riêng.
 
@@ -60,6 +62,9 @@ Hợp đồng giữ tiền và áp cùng một bộ luật cho cả hai bên.
 - Nút EN/VI trên thanh đầu trang đổi ngôn ngữ toàn bộ web, kể cả cửa sổ chọn ví. Lựa chọn được lưu trong trình duyệt; lần đầu thì theo ngôn ngữ của trình duyệt.
 - `/deals/new`: tạo deal qua hai lần xác nhận trong ví: cho phép hợp đồng chuyển token, rồi khoá tiền và tạo deal.
 - `/deals/[id]`: tấm séc của deal, từng milestone với hạn giao, thời gian xem xét, số lần đã yêu cầu sửa và tranh chấp, các nút hành động theo vai của ví đang nối, và lịch sử event on-chain.
+- `/u/[địa chỉ ví]`: hồ sơ của một ví. Gồm tên, tiêu đề, giới thiệu, kỹ năng, liên hệ, điểm trung bình, các đánh giá đã nhận, và lịch sử làm việc đếm từ hợp đồng ký quỹ (job đã xong, đang làm, đã nhận sau phí, deal đã đăng, đã trả). Chủ ví sửa hồ sơ ngay trên trang. Tên trong hồ sơ hiện cạnh địa chỉ ở đề xuất và trang deal, kèm số sao.
+- Deal đã xong có mục "Reviews" để mỗi bên chấm bên kia.
+- Chuông thông báo trên thanh đầu trang (khi đã nối ví): đề xuất mới, được thuê, mốc được nộp, yêu cầu sửa, đã nhận tiền, tranh chấp, deal xong, đánh giá mới. Danh sách dựng lại từ event on-chain mỗi 20 giây khi trang đang mở, không có server và không gửi email. Mục nào còn việc phải làm thì có nhãn "To do", làm xong thì nhãn tự mất. Lần cuối đã xem được nhớ trong trình duyệt.
 - Trên mọi trang: nếu hợp đồng đang giữ hộ tiền cho ví đang nối thì có khung báo số tiền kèm nút rút.
 
 ## Chạy local (không cần ví)
@@ -86,7 +91,7 @@ Mở http://localhost:3000. Thanh "Demo accounts" cho phép đổi qua lại gi�
 
 Mỗi lần tắt `hardhat node` là chuỗi local mất hết dữ liệu: bật lại thì chạy lại `npm run deploy:local`.
 
-Muốn xem Find work có nhiều job, dùng chuỗi demo (đồng hồ lùi 40 ngày) rồi cho một ví Client đăng 16 job ở nhiều danh mục và nhiều thời điểm khác nhau, kèm vài đề xuất:
+Muốn xem Find work có nhiều job, dùng chuỗi demo (đồng hồ lùi 40 ngày) rồi cho một ví Client đăng 16 job ở nhiều danh mục và nhiều thời điểm khác nhau, kèm vài đề xuất. Seed cũng tạo hồ sơ cho ba tài khoản demo, cho hai job chạy hết và đánh giá, và để một mốc đã nộp chờ Client duyệt, nên hồ sơ, đánh giá và thông báo đều có dữ liệu:
 
 ```bash
 cd contracts && npm run node:demo
@@ -119,6 +124,11 @@ Token giả có hàm `setBlocked(address, bool)` ai cũng gọi được, dùng 
    cd contracts && npm run deploy:arcTestnet
    ```
    Nếu dùng keystore, lệnh này hỏi mật khẩu keystore, nên phải chạy trong terminal có người gõ. RPC của testnet đã có sẵn giá trị mặc định (`https://rpc.testnet.arc.io`), muốn đổi thì đặt `ARC_TESTNET_RPC_URL`. Script tự ghi địa chỉ contract vào `web/src/config/deployments.json` (key `5042002`).
+   Lệnh này deploy cả ArcEscrow, ArcProfiles và ArcReviews. Nếu ArcEscrow đã có sẵn trên testnet và chỉ cần thêm hồ sơ và đánh giá (giữ nguyên các deal), chạy:
+   ```bash
+   cd contracts && npm run deploy-social:arcTestnet
+   ```
+   Script đọc địa chỉ ArcEscrow trong `deployments.json` rồi ghi thêm hai địa chỉ mới vào đó. Khi một mạng chưa có hai hợp đồng này, web vẫn chạy và chỉ ẩn phần hồ sơ, đánh giá.
 5. Chạy web với testnet (đây là mặc định):
    ```bash
    cd web && npm run dev
