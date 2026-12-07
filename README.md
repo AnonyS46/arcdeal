@@ -44,7 +44,9 @@ Hợp đồng giữ tiền và áp cùng một bộ luật cho cả hai bên.
 **Giữ tiền an toàn**
 
 - Nếu token từ chối chuyển tiền cho một ví (ví dụ ví bị bên phát hành token chặn), lệnh trả tiền vẫn thành công. Phần tiền đó được hợp đồng giữ hộ dưới tên ví nhận, và ví đó tự rút sau bằng `withdraw`. Nhờ vậy một ví bị chặn không làm kẹt tiền của bên còn lại.
-- Phí nền tảng tối đa 10%, trừ vào phần freelancer nhận. Mức phí và trọng tài được chốt lúc tạo deal, đổi sau đó không ảnh hưởng deal cũ.
+- Phí nền tảng tối đa 10%, trừ vào phần freelancer nhận. Tiền trả lại cho client không bị tính phí.
+- Phí được chuyển thẳng vào ví nhận phí ngay trong lệnh trả tiền, nên ví đó không phải rút gì. Chỉ khi token từ chối chuyển (như ở trên) thì khoản phí mới được giữ hộ.
+- Mức phí và trọng tài được chốt lúc tạo deal, đổi sau đó không ảnh hưởng deal cũ. Ví nhận phí thì không chốt theo deal: owner đổi bằng `setFeeRecipient` là có hiệu lực từ lần trả tiền kế tiếp, kể cả với deal cũ.
 - Owner có thể tạm dừng (`pause`). Việc này chỉ chặn tạo deal mới, nhận việc, gửi thư ứng tuyển và thuê người. Mọi đường lấy tiền ra vẫn chạy.
 - Quyền owner chuyển theo hai bước (`transferOwnership` rồi `acceptOwnership`) và không thể từ bỏ.
 - Mỗi đoạn chữ lưu cùng deal (tiêu đề, mô tả, link, lý do) dài tối đa 4.000 byte.
@@ -109,7 +111,15 @@ Token giả có hàm `setBlocked(address, bool)` ai cũng gọi được, dùng 
 
 Muốn kết nối MetaMask hoặc Rabby: RainbowKit sẽ tự thêm mạng Arc Testnet (chainId `5042002`, RPC `https://rpc.testnet.arc.io`). Client cần có USDC/EURC test trên Arc để tạo deal.
 
-**Nên thử trên testnet: ví bị chặn.** Arc Testnet có sẵn một địa chỉ bị chặn để thử, `0x70997970C51812dc3A010C7d01b50e0d17dc79C8` ([tài liệu Arc](https://docs.arc.io/arc/references/contract-addresses#test-addresses-for-restricted-transfer-behavior)). Deploy với `FEE_RECIPIENT` là địa chỉ đó, rồi cho client duyệt một milestone. Kết quả đúng: lệnh duyệt thành công, freelancer nhận đủ phần của mình, còn khoản phí nằm lại trong hợp đồng dưới tên địa chỉ kia (event `PaymentHeld`, đọc bằng `owed(token, address)`).
+**Nên thử trên testnet: ví bị chặn.** Arc Testnet có sẵn một địa chỉ bị chặn để thử, `0x70997970C51812dc3A010C7d01b50e0d17dc79C8` ([tài liệu Arc](https://docs.arc.io/arc/references/contract-addresses#test-addresses-for-restricted-transfer-behavior)). Việc này cần một bản deploy riêng chỉ để thử, làm trước bản dùng thật:
+
+```bash
+cd contracts && FEE_RECIPIENT=0x70997970C51812dc3A010C7d01b50e0d17dc79C8 npm run deploy:arcTestnet
+```
+
+Rồi chạy một deal nhỏ tới lúc client duyệt milestone. Kết quả đúng: lệnh duyệt thành công, freelancer nhận đủ phần của mình, còn khoản phí nằm lại trong hợp đồng dưới tên địa chỉ kia (event `PaymentHeld`, đọc bằng `owed(token, address)`). Xong thì deploy bản dùng thật như bước 4. Script ghi đè địa chỉ trong `deployments.json`, nên web chuyển sang bản mới.
+
+Đừng dùng địa chỉ bị chặn làm ví nhận phí của bản dùng thật: phí gửi tới đó sẽ nằm kẹt trong hợp đồng, không rút ra được.
 
 ## Biến môi trường của web
 
@@ -128,6 +138,7 @@ Muốn kết nối MetaMask hoặc Rabby: RainbowKit sẽ tự thêm mạng Arc 
 
 - Hợp đồng **chưa được audit**.
 - Chuyển quyền owner sang một multisig: ví deployer gọi `transferOwnership(<multisig>)`, rồi multisig gọi `acceptOwnership()`.
+- Ví nhận phí nên là ví bạn giữ kỹ (ví cứng hoặc multisig), không phải ví deploy có khoá nằm trên máy. Đặt `FEE_RECIPIENT` lúc deploy, hoặc đổi sau bằng `setFeeRecipient`.
 - Trọng tài nên là một bên trung lập, tách khỏi owner. Hiện trọng tài của mỗi deal là một địa chỉ, chưa có hội đồng nhiều người, chưa có chỗ nộp bằng chứng hay kháng nghị.
 - Các giới hạn đã biết:
   - Mở tranh chấp không bắt buộc ghi lý do. Nếu trọng tài im lặng đủ 14 ngày thì cả tranh chấp vô cớ cũng kết thúc bằng chia đôi.
@@ -139,6 +150,7 @@ Muốn kết nối MetaMask hoặc Rabby: RainbowKit sẽ tự thêm mạng Arc 
 
 - 35 test contract đều pass (`cd contracts && npm test`).
 - `next build`, `tsc` và `eslint` đều sạch.
+- Script deploy đã chạy trên chain Hardhat với thiết lập để trống (như khi nạp `.env`), thiết lập sai (dừng và báo lý do) và ví nhận phí riêng.
 - Đã thử trên trình duyệt với chain local:
   1. Tạo deal từ form, freelancer nhận việc, nộp bài, client duyệt.
   2. Client yêu cầu sửa tới giới hạn 3 lần, sau đó chỉ còn duyệt hoặc tranh chấp.
