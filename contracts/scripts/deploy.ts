@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { network } from "hardhat";
-import { getAddress, parseUnits } from "viem";
+import { getAddress, isAddressEqual, parseUnits } from "viem";
 
 // Official stablecoin addresses — https://docs.arc.io/arc/references/contract-addresses
 const ARC_TOKENS: Record<number, { USDC: `0x${string}`; EURC: `0x${string}` }> = {
@@ -15,6 +15,7 @@ const ARC_TOKENS: Record<number, { USDC: `0x${string}`; EURC: `0x${string}` }> =
     EURC: "0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1",
   },
 };
+const ARC_MAINNET = 5042;
 
 const here = dirname(fileURLToPath(import.meta.url));
 const outFile = resolve(here, "../../web/src/config/deployments.json");
@@ -29,6 +30,18 @@ const feeRecipient = getAddress(process.env.FEE_RECIPIENT ?? deployer.account.ad
 const arbiter = getAddress(process.env.ARBITER ?? deployer.account.address);
 
 console.log(`Chain ${chainId} — deployer ${deployer.account.address}`);
+
+// The deployer becomes the owner. If the same key is also the default arbiter, one
+// person both runs the platform and settles every dispute on it. That is fine for a
+// trial run and not for real money, so mainnet refuses it.
+if (ARC_TOKENS[chainId] && isAddressEqual(arbiter, deployer.account.address)) {
+  const problem = "The default arbiter is the deployer, so one key would run the platform and settle every dispute.";
+  if (chainId === ARC_MAINNET) {
+    console.error(`Nothing was deployed. ${problem} Set ARBITER to a separate, neutral address and run this again.`);
+    process.exit(1);
+  }
+  console.warn(`Warning: ${problem} Fine for a testnet trial. Set ARBITER before real money is involved.`);
+}
 
 let tokens: { USDC: `0x${string}`; EURC: `0x${string}` };
 if (ARC_TOKENS[chainId]) {
