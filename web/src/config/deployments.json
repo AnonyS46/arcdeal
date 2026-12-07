@@ -7,5 +7,14 @@
     },
     "deployBlock": "15",
     "deployedAt": "2026-12-07T07:47:52.719Z"
+  },
+  "5042002": {
+    "escrow": "0x4cd8cbd294ae47b1953dea1f2ea365e2ef699c2a",
+    "tokens": {
+      "USDC": "0x3600000000000000000000000000000000000000",
+      "EURC": "0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a"
+    },
+    "deployBlock": "76051927",
+    "deployedAt": "2026-12-07T08:43:55.966Z"
   }
 }
