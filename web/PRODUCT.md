@@ -26,7 +26,7 @@ Money is visibly locked before work starts, released per milestone, and the free
 ## Capabilities and Constraints
 - Next.js 16 App Router, Tailwind 4, wagmi 2, RainbowKit 2 (its modal keeps its own styling).
 - Tokens: USDC and EURC (6 decimals). Gas is paid in USDC on Arc.
-- Routes: `/` (overview + dashboard), `/deals/new`, `/deals/[id]`.
+- Routes: `/` (landing, always), `/deals` (your deals), `/jobs` (find work), `/deals/new`, `/deals/[id]`. English and Vietnamese.
 - Deliverables are free-text links (e.g. IPFS, Figma, GitHub); no file hosting.
 
 ## Brand Commitments

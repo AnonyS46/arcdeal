@@ -252,7 +252,7 @@ export function NewDealForm() {
       const [ev] = parseEventLogs({ abi: escrowAbi, eventName: "DealCreated", logs: receipt.logs });
       if (ev) return router.push(`/deals/${ev.args.dealId}`);
     }
-    router.push("/");
+    router.push("/deals");
   }
 
   const update = (i: number, patch: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));

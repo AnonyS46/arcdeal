@@ -497,7 +497,7 @@ export function DealDetail({ id }: { id: string }) {
 function BackLink() {
   const t = useCopy(COPY);
   return (
-    <Link href="/" className="inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold text-ink-2 hover:text-ink">
+    <Link href="/deals" className="inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold text-ink-2 hover:text-ink">
       <Icon name="back" /> {t.allDeals}
     </Link>
   );

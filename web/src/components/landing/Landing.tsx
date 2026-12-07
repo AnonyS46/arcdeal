@@ -5,6 +5,7 @@ import { Icon } from "@/components/Icon";
 import { buttonBase, buttonStyles } from "@/components/ui";
 import { appChain, explorerAddress } from "@/config/chains";
 import { deployment } from "@/config/contracts";
+import { useAccount } from "wagmi";
 import { useCopy } from "@/lib/i18n";
 import { DealFilm } from "./DealFilm";
 
@@ -16,6 +17,7 @@ const COPY = {
       "The client locks the full budget before work starts. Each milestone is paid out the moment it is approved, in USDC or EURC. No bank transfers across borders, no waiting days to be paid.",
     create: "Create a deal",
     findWork: "Find work",
+    yourDeals: "Your deals",
     sidesTitle: "Neither side has to trust the other first.",
     sidesIntro: "The contract holds the money and follows the same rules for both of you. Here is what each side can do, and when.",
     asClient: "If you are the client",
@@ -58,6 +60,7 @@ const COPY = {
       "Khách hàng khoá toàn bộ ngân sách trước khi bắt đầu. Mốc nào được duyệt là được trả ngay, bằng USDC hoặc EURC. Không chuyển khoản quốc tế, không chờ nhiều ngày mới nhận được tiền.",
     create: "Tạo deal",
     findWork: "Tìm việc",
+    yourDeals: "Deal của tôi",
     sidesTitle: "Không bên nào phải tin bên kia trước.",
     sidesIntro: "Hợp đồng giữ tiền và áp dụng cùng một luật cho cả hai. Đây là điều mỗi bên được làm, và khi nào.",
     asClient: "Nếu bạn là khách hàng",
@@ -99,6 +102,7 @@ const COPY = {
 export function Landing() {
   const explorer = deployment ? explorerAddress(deployment.escrow) : undefined;
   const t = useCopy(COPY);
+  const { isConnected } = useAccount();
 
   return (
     <div className="space-y-20 lg:space-y-28">
@@ -116,6 +120,12 @@ export function Landing() {
               <Link href="/jobs" className={`${buttonBase} ${buttonStyles.ghost}`}>
                 {t.findWork}
               </Link>
+              {/* Back to work for a returning user; the landing page stays the front door. */}
+              {isConnected && (
+                <Link href="/deals" className="inline-flex min-h-10 items-center gap-1 px-1 text-sm font-semibold text-green-deep underline decoration-green/40 underline-offset-4 hover:decoration-green">
+                  {t.yourDeals} <Icon name="arrow" className="h-4 w-4" />
+                </Link>
+              )}
             </div>
           </div>
         </section>

@@ -26,7 +26,7 @@ export function NotFoundBody() {
       <h1 className="text-2xl font-bold tracking-tight">{t.title}</h1>
       <p className="text-sm text-ink-2">{t.body}</p>
       <div className="flex flex-wrap justify-center gap-2 pt-2">
-        <Link href="/" className={`${buttonBase} ${buttonStyles.primary}`}>
+        <Link href="/deals" className={`${buttonBase} ${buttonStyles.primary}`}>
           {t.deals}
         </Link>
         <Link href="/jobs" className={`${buttonBase} ${buttonStyles.ghost}`}>
