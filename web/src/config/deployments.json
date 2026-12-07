@@ -9,12 +9,12 @@
     "deployedAt": "2026-12-07T14:56:36.674Z"
   },
   "5042002": {
-    "escrow": "0x4cd8cbd294ae47b1953dea1f2ea365e2ef699c2a",
+    "escrow": "0x835f78ebf46ef1342c72ba5aa665c066c385e593",
     "tokens": {
       "USDC": "0x3600000000000000000000000000000000000000",
       "EURC": "0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a"
     },
-    "deployBlock": "76051927",
-    "deployedAt": "2026-12-07T08:43:55.966Z"
+    "deployBlock": "76106704",
+    "deployedAt": "2026-12-07T16:24:03.935Z"
   }
 }
