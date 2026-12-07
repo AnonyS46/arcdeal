@@ -55,7 +55,8 @@ Hợp đồng giữ tiền và áp cùng một bộ luật cho cả hai bên.
 
 - Trang chủ `/`: luôn là trang giới thiệu, kể cả khi đã nối ví (lúc đó có thêm link "Your deals").
 - `/deals`: danh sách deal của ví đang nối, với bốn tab: "I'm paying", "I'm getting paid", "My proposals", "I'm arbiter". Chưa nối ví thì trang mời nối ví.
-- `/jobs` (Find work): các job mở đã khoá đủ tiền, có ô tìm kiếm, lọc theo USDC/EURC, sắp xếp (mới nhất, ngân sách cao nhất, ít đề xuất nhất), và phần giải thích cách ứng tuyển. Freelancer gửi thư ứng tuyển ở trang của từng job.
+- `/jobs` (Find work): các job mở đã khoá đủ tiền. Ô tìm kiếm theo tiêu đề, mô tả và kỹ năng. Cột lọc bên trái: loại tiền, danh mục, cấp độ kinh nghiệm, ngân sách, thời gian đăng (24 giờ, 3 ngày, 7 ngày, 30 ngày), thời hạn giao và số đề xuất, mỗi lựa chọn có số job khớp. Bấm vào một kỹ năng trong job để lọc theo kỹ năng đó. Sắp xếp: mới nhất, ngân sách cao nhất, thấp nhất, ít đề xuất nhất. Freelancer gửi thư ứng tuyển ở trang của từng job.
+- Mỗi deal lưu on-chain danh mục (12 loại), cấp độ (Entry, Intermediate, Expert) và tối đa 10 kỹ năng. Thứ tự danh mục ở `web/src/lib/listing.ts` khớp với số lưu trong hợp đồng, không được đổi.
 - Nút EN/VI trên thanh đầu trang đổi ngôn ngữ toàn bộ web, kể cả cửa sổ chọn ví. Lựa chọn được lưu trong trình duyệt; lần đầu thì theo ngôn ngữ của trình duyệt.
 - `/deals/new`: tạo deal qua hai lần xác nhận trong ví: cho phép hợp đồng chuyển token, rồi khoá tiền và tạo deal.
 - `/deals/[id]`: tấm séc của deal, từng milestone với hạn giao, thời gian xem xét, số lần đã yêu cầu sửa và tranh chấp, các nút hành động theo vai của ví đang nối, và lịch sử event on-chain.
@@ -84,6 +85,18 @@ cd web && npm install && NEXT_PUBLIC_NETWORK=local npm run dev
 Mở http://localhost:3000. Thanh "Demo accounts" cho phép đổi qua lại giữa Arbiter / owner, Client, Freelancer và Freelancer 2. Đây là các tài khoản có sẵn của Hardhat, mỗi tài khoản có 100.000 USDC/EURC giả, nên bạn thử được toàn bộ luồng mà không cần MetaMask.
 
 Mỗi lần tắt `hardhat node` là chuỗi local mất hết dữ liệu: bật lại thì chạy lại `npm run deploy:local`.
+
+Muốn xem Find work có nhiều job, dùng chuỗi demo (đồng hồ lùi 40 ngày) rồi cho một ví Client đăng 16 job ở nhiều danh mục và nhiều thời điểm khác nhau, kèm vài đề xuất:
+
+```bash
+cd contracts && npm run node:demo
+```
+
+Ở terminal khác:
+
+```bash
+cd contracts && npm run deploy:local && npm run seed:demo
+```
 
 Token giả có hàm `setBlocked(address, bool)` ai cũng gọi được, dùng để thử trường hợp ví nhận bị chặn và tiền được giữ hộ.
 
