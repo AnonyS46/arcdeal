@@ -13,6 +13,9 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 ///         Work that is not delivered by the deal's deadline can be taken back
 ///         by the client. A dispute the arbiter leaves unanswered is split evenly,
 ///         so no path leaves the money locked.
+///         A payout the token refuses to deliver (a blocked account, for example) is
+///         set aside for that account to withdraw, so one party's wallet can never
+///         hold up the other party's money.
 ///         A deal created without a freelancer is an open job: freelancers send
 ///         proposals (cover letters), and the client hires one of them.
 /// @dev Uses the ERC-20 interface of stablecoins (6 decimals on Arc). Native
@@ -107,6 +110,9 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     mapping(uint256 => mapping(address => bool)) public hasProposed;
     mapping(address => uint256[]) private _proposalDeals; // jobs a freelancer applied to
 
+    /// @notice Payouts the token refused to deliver, waiting for their owner: token => account => amount.
+    mapping(address => mapping(address => uint256)) public owed;
+
     // ─────────────────────────────── Events ───────────────────────────────
 
     event DealCreated(
@@ -133,6 +139,8 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         uint256 indexed dealId, uint256 indexed index, uint16 freelancerBps, uint256 toFreelancer, uint256 toClient
     );
     event DisputeExpired(uint256 indexed dealId, uint256 indexed index, address indexed by);
+    event PaymentHeld(uint256 indexed dealId, address indexed token, address indexed to, uint256 amount);
+    event PaymentWithdrawn(address indexed token, address indexed to, uint256 amount);
     event FeeUpdated(uint16 feeBps);
     event FeeRecipientUpdated(address feeRecipient);
     event DefaultArbiterUpdated(address arbiter);
@@ -159,6 +167,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     error TooManyRevisions();
     error DeadlineNotReached();
     error DisputePeriodNotOver();
+    error NothingToWithdraw();
     error NotOpenJob();
     error AlreadyProposed();
     error InvalidProposal();
@@ -268,7 +277,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         }
         uint256 amount = d.totalAmount;
         d.refundedAmount = amount;
-        IERC20(d.token).safeTransfer(d.client, amount);
+        _pay(dealId, d.token, d.client, amount);
         emit DealCancelled(dealId, msg.sender, amount);
     }
 
@@ -388,7 +397,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         if (!_unsettled(m)) revert WrongMilestoneStatus();
         m.status = MilestoneStatus.Refunded;
         d.refundedAmount += m.amount;
-        IERC20(d.token).safeTransfer(d.client, m.amount);
+        _pay(dealId, d.token, d.client, m.amount);
         emit MilestoneRefunded(dealId, index, m.amount);
         _maybeComplete(dealId, d);
     }
@@ -405,7 +414,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         if (block.timestamp <= _dueAt(d, m)) revert DeadlineNotReached();
         m.status = MilestoneStatus.Refunded;
         d.refundedAmount += m.amount;
-        IERC20(d.token).safeTransfer(d.client, m.amount);
+        _pay(dealId, d.token, d.client, m.amount);
         emit MilestoneReclaimed(dealId, index, m.amount);
         _maybeComplete(dealId, d);
     }
@@ -457,6 +466,18 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         _settle(dealId, d, index, m, EXPIRED_DISPUTE_BPS);
     }
 
+    // ─────────────────────────── Held payments ────────────────────────────
+
+    /// @notice Collect payouts that could not be delivered when they were made. They go
+    ///         to the caller's own address only: there is no way to send them elsewhere.
+    function withdraw(address token) external nonReentrant {
+        uint256 amount = owed[token][msg.sender];
+        if (amount == 0) revert NothingToWithdraw();
+        owed[token][msg.sender] = 0;
+        IERC20(token).safeTransfer(msg.sender, amount);
+        emit PaymentWithdrawn(token, msg.sender, amount);
+    }
+
     // ────────────────────────────── Internals ─────────────────────────────
 
     function _milestone(uint256 dealId, uint256 index) private view returns (Milestone storage) {
@@ -506,15 +527,25 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         return m.dueAt > dealDue ? m.dueAt : dealDue;
     }
 
+    /// @dev Every payout goes through here. If the token will not deliver it, the amount
+    ///      is recorded for the recipient to withdraw later instead of reverting, so a
+    ///      recipient the token rejects cannot block the rest of the settlement.
+    function _pay(uint256 dealId, address token, address to, uint256 amount) private {
+        if (amount == 0) return;
+        if (!IERC20(token).trySafeTransfer(to, amount)) {
+            owed[token][to] += amount;
+            emit PaymentHeld(dealId, token, to, amount);
+        }
+    }
+
     function _release(uint256 dealId, Deal storage d, uint256 index, Milestone storage m, bool auto_) private {
         m.status = MilestoneStatus.Released;
         uint256 fee = (m.amount * d.feeBps) / BPS;
         uint256 toFreelancer = m.amount - fee;
         d.releasedAmount += m.amount;
 
-        IERC20 token = IERC20(d.token);
-        token.safeTransfer(d.freelancer, toFreelancer);
-        if (fee > 0) token.safeTransfer(feeRecipient, fee);
+        _pay(dealId, d.token, d.freelancer, toFreelancer);
+        _pay(dealId, d.token, feeRecipient, fee);
 
         emit MilestoneReleased(dealId, index, toFreelancer, fee, auto_);
         _maybeComplete(dealId, d);
@@ -534,10 +565,9 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         d.releasedAmount += freelancerGross;
         d.refundedAmount += toClient;
 
-        IERC20 token = IERC20(d.token);
-        if (toFreelancer > 0) token.safeTransfer(d.freelancer, toFreelancer);
-        if (fee > 0) token.safeTransfer(feeRecipient, fee);
-        if (toClient > 0) token.safeTransfer(d.client, toClient);
+        _pay(dealId, d.token, d.freelancer, toFreelancer);
+        _pay(dealId, d.token, feeRecipient, fee);
+        _pay(dealId, d.token, d.client, toClient);
 
         emit DisputeResolved(dealId, index, freelancerBps, toFreelancer, toClient);
         _maybeComplete(dealId, d);

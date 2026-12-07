@@ -610,6 +610,117 @@ describe("ArcEscrow", async () => {
     });
   });
 
+  describe("held payments", () => {
+    it("a blocked freelancer does not stop the payout; the money waits for them", async () => {
+      const id = await createDeal([usd("100")]);
+      await escrow.write.acceptDeal([id], { account: freelancer.account });
+      await usdc.write.setBlocked([freelancer.account.address, true]);
+
+      const tx = escrow.write.approveMilestone([id, 0n], { account: client.account });
+      await viem.assertions.emitWithArgs(tx, escrow, "PaymentHeld", [
+        id,
+        getAddress(usdc.address),
+        getAddress(freelancer.account.address),
+        usd("99"),
+      ]);
+
+      // The deal is settled and the fee went out; only the freelancer's part is held.
+      assert.equal((await escrow.read.getDeal([id])).status, DealStatus.Completed);
+      assert.equal(await bal(treasury.account.address), usd("1"));
+      assert.equal(await bal(freelancer.account.address), 0n);
+      assert.equal(await bal(escrow.address), usd("99"));
+      assert.equal(await escrow.read.owed([usdc.address, freelancer.account.address]), usd("99"));
+
+      // Still blocked: the withdrawal fails and the money stays recorded.
+      await viem.assertions.revertWithCustomError(
+        escrow.write.withdraw([usdc.address], { account: freelancer.account }),
+        usdc,
+        "AccountBlocked",
+      );
+      assert.equal(await escrow.read.owed([usdc.address, freelancer.account.address]), usd("99"));
+
+      await usdc.write.setBlocked([freelancer.account.address, false]);
+      await viem.assertions.emitWithArgs(
+        escrow.write.withdraw([usdc.address], { account: freelancer.account }),
+        escrow,
+        "PaymentWithdrawn",
+        [getAddress(usdc.address), getAddress(freelancer.account.address), usd("99")],
+      );
+      assert.equal(await bal(freelancer.account.address), usd("99"));
+      assert.equal(await bal(escrow.address), 0n);
+      assert.equal(await escrow.read.owed([usdc.address, freelancer.account.address]), 0n);
+      await viem.assertions.revertWithCustomError(
+        escrow.write.withdraw([usdc.address], { account: freelancer.account }),
+        escrow,
+        "NothingToWithdraw",
+      );
+    });
+
+    it("a blocked client does not stop the freelancer's share of a dispute", async () => {
+      const clientStart = await bal(client.account.address);
+      const id = await createDeal([usd("1000")]);
+      await escrow.write.acceptDeal([id], { account: freelancer.account });
+      await escrow.write.openDispute([id, 0n, "client is unreachable"], { account: freelancer.account });
+      await usdc.write.setBlocked([client.account.address, true]);
+
+      await escrow.write.resolveDispute([id, 0n, 6000], { account: arbiter.account });
+      assert.equal(await bal(freelancer.account.address), usd("594"));
+      assert.equal(await bal(treasury.account.address), usd("6"));
+      assert.equal(await escrow.read.owed([usdc.address, client.account.address]), usd("400"));
+      assert.equal(await bal(escrow.address), usd("400"));
+      assert.equal((await escrow.read.getDeal([id])).status, DealStatus.Completed);
+
+      // Nobody else can take it, and it can only go to the account it belongs to.
+      await viem.assertions.revertWithCustomError(
+        escrow.write.withdraw([usdc.address], { account: stranger.account }),
+        escrow,
+        "NothingToWithdraw",
+      );
+      await usdc.write.setBlocked([client.account.address, false]);
+      await escrow.write.withdraw([usdc.address], { account: client.account });
+      assert.equal(await bal(client.account.address), clientStart - usd("600"));
+      assert.equal(await bal(escrow.address), 0n);
+    });
+
+    it("refunds, cancellations and fees are held the same way", async () => {
+      const clientStart = await bal(client.account.address);
+
+      // A deal cancelled while the client is blocked.
+      const cancelled = await createDeal([usd("50")]);
+      await usdc.write.setBlocked([client.account.address, true]);
+      await escrow.write.cancelDeal([cancelled], { account: freelancer.account });
+      assert.equal((await escrow.read.getDeal([cancelled])).status, DealStatus.Cancelled);
+      assert.equal(await escrow.read.owed([usdc.address, client.account.address]), usd("50"));
+      await usdc.write.setBlocked([client.account.address, false]);
+
+      // A milestone the freelancer gives back, and one the client takes back late.
+      const id = await createDeal([usd("100"), usd("300"), usd("200")]);
+      await escrow.write.acceptDeal([id], { account: freelancer.account });
+      await usdc.write.setBlocked([client.account.address, true]);
+      await escrow.write.refundMilestone([id, 0n], { account: freelancer.account });
+      await networkHelpers.time.increase(31 * 24 * 3600);
+      await escrow.write.reclaimMilestone([id, 1n], { account: client.account });
+      assert.equal(await escrow.read.owed([usdc.address, client.account.address]), usd("450"));
+
+      // The last milestone is paid while the fee recipient is blocked.
+      await usdc.write.setBlocked([treasury.account.address, true]);
+      await escrow.write.approveMilestone([id, 2n], { account: client.account });
+      assert.equal(await bal(freelancer.account.address), usd("198"));
+      assert.equal(await escrow.read.owed([usdc.address, treasury.account.address]), usd("2"));
+      assert.equal((await escrow.read.getDeal([id])).status, DealStatus.Completed);
+      // Everything the escrow still holds is owed to someone.
+      assert.equal(await bal(escrow.address), usd("452"));
+
+      await usdc.write.setBlocked([client.account.address, false]);
+      await usdc.write.setBlocked([treasury.account.address, false]);
+      await escrow.write.withdraw([usdc.address], { account: client.account });
+      await escrow.write.withdraw([usdc.address], { account: treasury.account });
+      assert.equal(await bal(client.account.address), clientStart - usd("200"));
+      assert.equal(await bal(treasury.account.address), usd("2"));
+      assert.equal(await bal(escrow.address), 0n);
+    });
+  });
+
   it("fee changes do not affect existing deals; fee is capped", async () => {
     const id = await createDeal([usd("100")]);
     await escrow.write.setFeeBps([500]);
