@@ -89,14 +89,20 @@ const escrow = await viem.deployContract("ArcEscrow", [
   [tokens.USDC, tokens.EURC],
 ]);
 const blockNumber = await publicClient.getBlockNumber();
+const profiles = await viem.deployContract("ArcProfiles");
+const reviews = await viem.deployContract("ArcReviews", [escrow.address]);
 
 console.log(`ArcEscrow deployed at ${escrow.address} (block ${blockNumber})`);
+console.log(`ArcProfiles deployed at ${profiles.address}`);
+console.log(`ArcReviews deployed at ${reviews.address}`);
 console.log(`  fee ${feeBps / 100}% of each freelancer payout, sent straight to ${named(feeRecipient)}`);
 console.log(`  default arbiter ${named(arbiter)}`);
 
 const all: Record<string, unknown> = existsSync(outFile) ? JSON.parse(readFileSync(outFile, "utf8")) : {};
 all[String(chainId)] = {
   escrow: escrow.address,
+  profiles: profiles.address,
+  reviews: reviews.address,
   tokens,
   deployBlock: blockNumber.toString(),
   deployedAt: new Date().toISOString(),

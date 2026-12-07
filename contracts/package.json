@@ -8,9 +8,10 @@
     "test": "hardhat test",
     "node": "hardhat node",
     "node:demo": "hardhat node --network demo",
-    "seed:demo": "node scripts/seed-demo.mjs",
+    "seed:demo": "node scripts/seed-demo.mjs && node scripts/seed-social.mjs",
     "deploy:local": "hardhat run scripts/deploy.ts --network localhost",
     "deploy:arcTestnet": "hardhat run scripts/deploy.ts --network arcTestnet",
+    "deploy-social:arcTestnet": "hardhat run scripts/deploy-social.ts --network arcTestnet",
     "export-abi": "hardhat build && node scripts/export-abi.cjs"
   },
   "devDependencies": {
