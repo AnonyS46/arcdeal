@@ -9,6 +9,7 @@ import { explorerAddress } from "@/config/chains";
 import { deployment } from "@/config/contracts";
 import { DealStatus, duration, figure, money, MS_STATUS, MsStatus, period, sameAddr, short, symbol } from "@/lib/format";
 import { useCopy, useLang } from "@/lib/i18n";
+import { categoryName, levelName, parseSkills } from "@/lib/listing";
 import { useTx } from "@/lib/useTx";
 import { ChequeFace, TrustBar, type Segment, type SegmentState } from "./Cheque";
 import { Icon } from "./Icon";
@@ -399,7 +400,19 @@ export function DealDetail({ id }: { id: string }) {
         }
       />
 
-      {d.description && <p className="max-w-[70ch] whitespace-pre-wrap text-sm leading-relaxed text-ink-2">{d.description}</p>}
+      <div className="space-y-2.5">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm">
+          <span className="font-semibold text-green-deep">{categoryName(d.category, lang)}</span>
+          <span className="text-rule-strong" aria-hidden>·</span>
+          <span className="text-ink-2">{levelName(d.level, lang)}</span>
+          {parseSkills(d.skills).map((sk) => (
+            <span key={sk} className="rounded-sm border border-rule-strong bg-sheet px-2 py-0.5 text-xs font-semibold text-ink-2">
+              {sk}
+            </span>
+          ))}
+        </p>
+        {d.description && <p className="max-w-[70ch] whitespace-pre-wrap text-sm leading-relaxed text-ink-2">{d.description}</p>}
+      </div>
 
       {next && (
         <div className="flex items-start gap-3 rounded-md border border-green/40 bg-tint-2 px-4 py-3">
