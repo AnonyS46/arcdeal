@@ -88,6 +88,11 @@ export const escrowAbi = [
   },
   {
     "inputs": [],
+    "name": "InvalidListing",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "InvalidMilestones",
     "type": "error"
   },
@@ -819,6 +824,19 @@ export const escrowAbi = [
   },
   {
     "inputs": [],
+    "name": "CATEGORY_COUNT",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "DISPUTE_PERIOD",
     "outputs": [
       {
@@ -838,6 +856,19 @@ export const escrowAbi = [
         "internalType": "uint16",
         "name": "",
         "type": "uint16"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "LEVEL_COUNT",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
       }
     ],
     "stateMutability": "view",
@@ -916,6 +947,19 @@ export const escrowAbi = [
         "internalType": "uint8",
         "name": "",
         "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "MAX_SKILLS_BYTES",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
       }
     ],
     "stateMutability": "view",
@@ -1113,6 +1157,28 @@ export const escrowAbi = [
         "internalType": "uint256[]",
         "name": "amounts",
         "type": "uint256[]"
+      },
+      {
+        "components": [
+          {
+            "internalType": "uint8",
+            "name": "category",
+            "type": "uint8"
+          },
+          {
+            "internalType": "uint8",
+            "name": "level",
+            "type": "uint8"
+          },
+          {
+            "internalType": "string",
+            "name": "skills",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct ArcEscrow.Listing",
+        "name": "listing",
+        "type": "tuple"
       }
     ],
     "name": "createDeal",
@@ -1301,6 +1367,21 @@ export const escrowAbi = [
           {
             "internalType": "string",
             "name": "description",
+            "type": "string"
+          },
+          {
+            "internalType": "uint8",
+            "name": "category",
+            "type": "uint8"
+          },
+          {
+            "internalType": "uint8",
+            "name": "level",
+            "type": "uint8"
+          },
+          {
+            "internalType": "string",
+            "name": "skills",
             "type": "string"
           }
         ],

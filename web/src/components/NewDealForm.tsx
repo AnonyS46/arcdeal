@@ -9,6 +9,7 @@ import { erc20Abi, escrowAbi } from "@/config/abi";
 import { deployment, TOKENS } from "@/config/contracts";
 import { byteLength, MAX_TEXT_BYTES, money, period } from "@/lib/format";
 import { useCopy, useLang } from "@/lib/i18n";
+import { CATEGORIES, LEVELS, MAX_SKILLS, MAX_SKILLS_BYTES, parseSkills } from "@/lib/listing";
 import { useTx } from "@/lib/useTx";
 import { NotDeployed } from "./NotDeployed";
 import { Icon } from "./Icon";
@@ -48,6 +49,14 @@ const COPY = {
     directBody: "Pay a wallet address you know.",
     openTitle: "Post a job, freelancers apply",
     openBody: "Freelancers send a proposal letter. You pick one.",
+    listing: "Category and skills",
+    listingNote: "Freelancers search and filter jobs by these.",
+    category: "Category",
+    level: "Experience level",
+    skills: "Skills",
+    skillsPlaceholder: "Figma, React, copywriting",
+    skillsHint: `Separate with commas. Up to ${MAX_SKILLS}.`,
+    tooManySkills: `Use at most ${MAX_SKILLS} skills, and keep them short.`,
     addressLabel: "Freelancer's wallet address",
     addressHint: "Ask the freelancer to send you their address. It starts with 0x.",
     openNote:
@@ -108,6 +117,14 @@ const COPY = {
     directBody: "Trả cho một địa chỉ ví bạn đã biết.",
     openTitle: "Đăng job, freelancer ứng tuyển",
     openBody: "Freelancer gửi thư đề xuất. Bạn chọn một người.",
+    listing: "Danh mục và kỹ năng",
+    listingNote: "Freelancer tìm và lọc job theo các thông tin này.",
+    category: "Danh mục",
+    level: "Cấp độ kinh nghiệm",
+    skills: "Kỹ năng",
+    skillsPlaceholder: "Figma, React, viết nội dung",
+    skillsHint: `Cách nhau bằng dấu phẩy. Tối đa ${MAX_SKILLS} kỹ năng.`,
+    tooManySkills: `Dùng tối đa ${MAX_SKILLS} kỹ năng, và viết ngắn gọn.`,
     addressLabel: "Địa chỉ ví của freelancer",
     addressHint: "Nhờ freelancer gửi địa chỉ ví cho bạn. Địa chỉ bắt đầu bằng 0x.",
     openNote:
@@ -171,6 +188,11 @@ export function NewDealForm() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [rows, setRows] = useState<Row[]>([{ description: "", amount: "" }]);
+  const [category, setCategory] = useState(0);
+  const [level, setLevel] = useState(1);
+  const [skillsText, setSkillsText] = useState("");
+  const skills = parseSkills(skillsText);
+  const skillsValue = skills.join(", ");
 
   const token = TOKENS[tokenIdx];
   const amounts = rows.map((r) => toUnits(r.amount, token?.decimals ?? 6));
@@ -213,6 +235,8 @@ export function NewDealForm() {
   const descriptionTooLong = descriptionSize > MAX_TEXT_BYTES;
   if (descriptionTooLong) problems.push(t.tooLong);
   if (rows.some((r, i) => !r.description.trim() || amounts[i] === 0n)) problems.push(t.needMilestones);
+  const skillsTooMany = skills.length > MAX_SKILLS || byteLength(skillsValue) > MAX_SKILLS_BYTES;
+  if (skillsTooMany) problems.push(t.tooManySkills);
   if (balance.data !== undefined && total > balance.data) problems.push(t.notEnough(token.symbol, money(balance.data, token.address)));
 
   const needsApproval = (allowance.data ?? 0n) < total;
@@ -243,6 +267,7 @@ export function NewDealForm() {
         description.trim(),
         rows.map((r) => r.description.trim()),
         amounts,
+        { category, level, skills: skillsValue },
       ],
     });
     if (!hash) return;
@@ -321,6 +346,58 @@ export function NewDealForm() {
             {t.openNote}
           </p>
         )}
+      </section>
+
+      <section className="space-y-4 rounded-md border border-rule bg-sheet p-4 sm:p-5" aria-labelledby="listing">
+        <div className="space-y-0.5">
+          <h2 id="listing" className="font-bold">{t.listing}</h2>
+          <p className="text-sm text-ink-2">{t.listingNote}</p>
+        </div>
+        <Field label={t.category}>
+          <select className={inputCls} value={category} onChange={(e) => setCategory(Number(e.target.value))}>
+            {CATEGORIES.map((c, i) => (
+              <option key={c.en} value={i}>{c[lang]}</option>
+            ))}
+          </select>
+        </Field>
+        <fieldset className="space-y-2">
+          <legend className="mb-1.5 text-sm font-semibold text-ink">{t.level}</legend>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {LEVELS.map((l, i) => (
+              <label
+                key={l.en}
+                className={`flex cursor-pointer gap-2.5 rounded-md border px-3 py-2.5 transition-colors duration-150 ${
+                  level === i ? "border-green bg-tint-2" : "border-rule hover:border-rule-strong"
+                }`}
+              >
+                <input type="radio" name="level" value={i} checked={level === i} onChange={() => setLevel(i)} className="mt-1 accent-[#2e6b57]" />
+                <span>
+                  <span className="block text-sm font-semibold text-ink">{l[lang]}</span>
+                  <span className="block text-xs text-ink-2">{l.hint[lang]}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <Field label={t.skills} hint={t.skillsHint}>
+          <input
+            className={inputCls}
+            value={skillsText}
+            onChange={(e) => setSkillsText(e.target.value)}
+            placeholder={t.skillsPlaceholder}
+            aria-invalid={skillsTooMany}
+            autoComplete="off"
+          />
+          {skills.length > 0 && (
+            <span className="flex flex-wrap gap-1.5 pt-1">
+              {skills.map((sk) => (
+                <span key={sk} className="rounded-sm border border-rule-strong bg-tint-2 px-2 py-0.5 text-xs font-semibold text-ink-2">
+                  {sk}
+                </span>
+              ))}
+            </span>
+          )}
+        </Field>
       </section>
 
       <section className="space-y-3 rounded-md border border-rule bg-sheet p-4 sm:p-5" aria-labelledby="ms">
