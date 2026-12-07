@@ -470,14 +470,14 @@ function MilestoneRow({
           )}
 
           <div className="flex flex-wrap gap-2">
-            {roles.isClient && (
-              <Button busy={busy === label("Paying")} onClick={() => send(label("Paying"), "approveMilestone", [dealId, i])}>
-                {submitted ? `Approve and pay ${money(m.amount, token)}` : "Pay early"}
+            {roles.isClient && c.overdue && (
+              <Button busy={busy === label("Taking back")} onClick={() => send(label("Taking back"), "reclaimMilestone", [dealId, i])}>
+                <Icon name="return" /> Take back {money(m.amount, token)}
               </Button>
             )}
-            {roles.isClient && c.overdue && (
-              <Button variant="ghost" busy={busy === label("Taking back")} onClick={() => send(label("Taking back"), "reclaimMilestone", [dealId, i])}>
-                <Icon name="return" /> Take back {money(m.amount, token)}
+            {roles.isClient && (
+              <Button variant={c.overdue ? "ghost" : "primary"} busy={busy === label("Paying")} onClick={() => send(label("Paying"), "approveMilestone", [dealId, i])}>
+                {submitted ? `Approve and pay ${money(m.amount, token)}` : c.overdue ? "Pay anyway" : "Pay early"}
               </Button>
             )}
             {roles.isFreelancer && submitted && (
