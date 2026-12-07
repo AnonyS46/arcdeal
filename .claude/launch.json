@@ -6,6 +6,12 @@
       "runtimeExecutable": "sh",
       "runtimeArgs": ["-c", "cd web && NEXT_PUBLIC_NETWORK=local npx next dev --port 3100"],
       "port": 3100
+    },
+    {
+      "name": "web-testnet",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd web && npx next dev --port 3200"],
+      "port": 3200
     }
   ]
 }
