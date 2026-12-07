@@ -413,7 +413,7 @@ function MilestoneRow({
           aria-hidden
           className={`stamp pointer-events-none absolute right-24 top-4 hidden rounded-sm border-2 border-green px-2 text-sm font-bold tracking-[0.18em] text-green sm:block ${fresh ? "stamp-enter" : "opacity-70"}`}
         >
-          PAID
+          {m.status === MsStatus.Released ? "PAID" : "SETTLED"}
         </span>
       )}
 
