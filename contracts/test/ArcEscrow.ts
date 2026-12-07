@@ -721,6 +721,56 @@ describe("ArcEscrow", async () => {
     });
   });
 
+  describe("arbiters", () => {
+    const dealWith = (arb: `0x${string}`) =>
+      escrow.write.createDeal(
+        [freelancer.account.address, usdc.address, arb, 24n * HOUR, 30n * DAY, "t", "d", ["a"], [usd("100")]],
+        { account: client.account },
+      );
+
+    it("a deal can only name an arbiter the platform has approved", async () => {
+      await viem.assertions.revertWithCustomError(dealWith(stranger.account.address), escrow, "ArbiterNotAllowed");
+
+      await viem.assertions.revertWithCustomError(
+        escrow.write.setArbiterAllowed([stranger.account.address, true], { account: client.account }),
+        escrow,
+        "OwnableUnauthorizedAccount",
+      );
+      await viem.assertions.revertWithCustomError(
+        escrow.write.setArbiterAllowed([zeroAddress, true]),
+        escrow,
+        "InvalidAddress",
+      );
+      await escrow.write.setArbiterAllowed([stranger.account.address, true]);
+      await dealWith(stranger.account.address);
+      const id = await escrow.read.dealCount();
+      assert.equal(getAddress((await escrow.read.getDeal([id])).arbiter), getAddress(stranger.account.address));
+      assert.deepEqual(await escrow.read.getArbiterDeals([stranger.account.address]), [id]);
+
+      // Naming the default arbiter outright is the same as leaving the field empty.
+      await dealWith(arbiter.account.address);
+
+      // Being approved does not let an arbiter also be one of the two parties.
+      await escrow.write.setArbiterAllowed([freelancer.account.address, true]);
+      await viem.assertions.revertWithCustomError(dealWith(freelancer.account.address), escrow, "InvalidAddress");
+      await escrow.write.setArbiterAllowed([client.account.address, true]);
+      await viem.assertions.revertWithCustomError(dealWith(client.account.address), escrow, "InvalidAddress");
+    });
+
+    it("removing an arbiter stops new deals but not the ones they already hold", async () => {
+      await escrow.write.setArbiterAllowed([stranger.account.address, true]);
+      await dealWith(stranger.account.address);
+      const id = await escrow.read.dealCount();
+      await escrow.write.setArbiterAllowed([stranger.account.address, false]);
+      await viem.assertions.revertWithCustomError(dealWith(stranger.account.address), escrow, "ArbiterNotAllowed");
+
+      await escrow.write.acceptDeal([id], { account: freelancer.account });
+      await escrow.write.openDispute([id, 0n, "late"], { account: client.account });
+      await escrow.write.resolveDispute([id, 0n, 5000], { account: stranger.account });
+      assert.equal((await escrow.read.getMilestones([id]))[0].status, MS.Resolved);
+    });
+  });
+
   it("fee changes do not affect existing deals; fee is capped", async () => {
     const id = await createDeal([usd("100")]);
     await escrow.write.setFeeBps([500]);

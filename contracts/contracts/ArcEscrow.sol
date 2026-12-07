@@ -98,6 +98,9 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     address public feeRecipient;
     address public defaultArbiter;
     mapping(address => bool) public allowedTokens;
+    /// @notice Arbiters a deal may name instead of the default one. The client cannot
+    ///         bring their own: an arbiter the client controls could take the money.
+    mapping(address => bool) public allowedArbiters;
 
     uint256 public dealCount;
     mapping(uint256 => Deal) private _deals;
@@ -144,6 +147,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     event FeeUpdated(uint16 feeBps);
     event FeeRecipientUpdated(address feeRecipient);
     event DefaultArbiterUpdated(address arbiter);
+    event ArbiterAllowed(address arbiter, bool allowed);
     event TokenAllowed(address token, bool allowed);
 
     // ─────────────────────────────── Errors ───────────────────────────────
@@ -155,6 +159,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     error InvalidDeliveryPeriod();
     error InvalidFee();
     error TokenNotAllowed();
+    error ArbiterNotAllowed();
     error DealNotFound();
     error NotClient();
     error NotFreelancer();
@@ -201,7 +206,8 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
 
     /// @notice Create and fund a deal. Caller must approve `sum(amounts)` first.
     /// @param freelancer Pass address(0) to post an open job that freelancers apply to.
-    /// @param arbiter Pass address(0) to use the platform's default arbiter.
+    /// @param arbiter Pass address(0) to use the platform's default arbiter. Any other
+    ///        address must be an arbiter the platform has approved.
     /// @param reviewPeriod Time the client has to respond to each submitted milestone.
     /// @param deliveryPeriod Time the freelancer has to deliver, counted from acceptance or hiring.
     function createDeal(
@@ -223,6 +229,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         }
 
         address arb = arbiter == address(0) ? defaultArbiter : arbiter;
+        if (arb != defaultArbiter && !allowedArbiters[arb]) revert ArbiterNotAllowed();
         if (arb == msg.sender || (freelancer != address(0) && arb == freelancer)) revert InvalidAddress();
 
         dealId = ++dealCount;
@@ -636,6 +643,14 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         if (newArbiter == address(0)) revert InvalidAddress();
         defaultArbiter = newArbiter;
         emit DefaultArbiterUpdated(newArbiter);
+    }
+
+    /// @notice Approve or remove an arbiter that deals may name. Deals that already
+    ///         have this arbiter keep them.
+    function setArbiterAllowed(address arbiter, bool allowed) external onlyOwner {
+        if (arbiter == address(0)) revert InvalidAddress();
+        allowedArbiters[arbiter] = allowed;
+        emit ArbiterAllowed(arbiter, allowed);
     }
 
     function setTokenAllowed(address token, bool allowed) external onlyOwner {
