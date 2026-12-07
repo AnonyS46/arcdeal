@@ -5,16 +5,13 @@ import { useState } from "react";
 import { useReadContract } from "wagmi";
 import { escrowAbi } from "@/config/abi";
 import { deployment } from "@/config/contracts";
-import { money, sameAddr, short } from "@/lib/format";
+import { byteLength, MAX_TEXT_BYTES, money, sameAddr, short } from "@/lib/format";
 import type { useTx } from "@/lib/useTx";
 import { Icon } from "./Icon";
 import { Badge, Button, inputCls } from "./ui";
 
 type Proposal = { freelancer: `0x${string}`; createdAt: bigint; withdrawn: boolean; letter: string };
 type Tx = ReturnType<typeof useTx>;
-
-const MAX_BYTES = 4000;
-const bytes = (s: string) => new TextEncoder().encode(s).length;
 
 function when(ts: bigint) {
   return new Date(Number(ts) * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -151,7 +148,7 @@ function FreelancerApply({
   mine, dealId, budget, tx, base,
 }: { mine?: Proposal & { i: number }; dealId: bigint; budget: string; tx: Tx; base: Base }) {
   const [letter, setLetter] = useState("");
-  const size = bytes(letter.trim());
+  const size = byteLength(letter.trim());
 
   if (mine)
     return (
@@ -197,14 +194,14 @@ function FreelancerApply({
           onChange={(e) => setLetter(e.target.value)}
           placeholder={"Hi, I have built three similar projects…\n\nHow I would approach it:\n\nLinks to past work:"}
         />
-        <span className={`block text-right text-xs ${size > MAX_BYTES ? "text-vermilion" : "text-ink-3"}`}>
+        <span className={`block text-right text-xs ${size > MAX_TEXT_BYTES ? "text-vermilion" : "text-ink-3"}`}>
           <span className="figures">{size.toLocaleString("en-US")}</span> / 4,000
         </span>
       </label>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs text-ink-3">Your letter is stored on Arc and anyone can read it. Do not include private contact details.</p>
         <Button
-          disabled={size === 0 || size > MAX_BYTES}
+          disabled={size === 0 || size > MAX_TEXT_BYTES}
           busy={tx.pending === "Sending proposal"}
           onClick={async () => {
             const ok = await tx.send("Sending proposal", { ...base, functionName: "submitProposal", args: [dealId, letter.trim()] });

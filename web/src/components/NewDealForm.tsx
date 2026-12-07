@@ -7,7 +7,7 @@ import { isAddress, parseEventLogs, parseUnits, zeroAddress } from "viem";
 import { useAccount, usePublicClient, useReadContract } from "wagmi";
 import { erc20Abi, escrowAbi } from "@/config/abi";
 import { deployment, TOKENS } from "@/config/contracts";
-import { money } from "@/lib/format";
+import { byteLength, MAX_TEXT_BYTES, money } from "@/lib/format";
 import { useTx } from "@/lib/useTx";
 import { NotDeployed } from "./NotDeployed";
 import { Icon } from "./Icon";
@@ -93,6 +93,10 @@ export function NewDealForm() {
   } else if (!isAddress(freelancer)) problems.push("Enter the freelancer's wallet address.");
   else if (address && freelancer.toLowerCase() === address.toLowerCase()) problems.push("The freelancer must be a different wallet.");
   if (!title.trim()) problems.push("Give the deal a title.");
+  // The contract counts bytes, so the limit is checked the same way here.
+  const descriptionSize = byteLength(description.trim());
+  const descriptionTooLong = descriptionSize > MAX_TEXT_BYTES;
+  if (descriptionTooLong) problems.push("The description is too long. Shorten it, or link to the full brief instead.");
   if (rows.some((r, i) => !r.description.trim() || amounts[i] === 0n)) problems.push("Every milestone needs a description and an amount.");
   if (balance.data !== undefined && total > balance.data) problems.push(`Not enough ${token.symbol}: you have ${money(balance.data, token.address)}.`);
 
@@ -154,8 +158,23 @@ export function NewDealForm() {
         <Field label="Title">
           <input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Landing page redesign" maxLength={120} />
         </Field>
-        <Field label="What will be delivered" hint="Optional. Scope, links to the brief, anything both sides should agree on.">
-          <textarea className={inputCls} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Three page designs and the built site…" />
+        <Field label="What will be delivered">
+          <textarea
+            className={inputCls}
+            rows={3}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Three page designs and the built site…"
+            aria-invalid={descriptionTooLong}
+          />
+          <span className="flex items-start justify-between gap-3 text-xs text-ink-3">
+            <span>Optional. Scope, links to the brief, anything both sides should agree on.</span>
+            {descriptionSize > MAX_TEXT_BYTES * 0.8 && (
+              <span className={`shrink-0 ${descriptionTooLong ? "font-semibold text-vermilion" : ""}`}>
+                <span className="figures">{descriptionSize.toLocaleString("en-US")}</span> / 4,000
+              </span>
+            )}
+          </span>
         </Field>
         <fieldset className="space-y-2">
           <legend className="mb-1.5 text-sm font-semibold text-ink">Who does the work</legend>
@@ -201,7 +220,7 @@ export function NewDealForm() {
           {rows.map((r, i) => (
             <li key={i} className="flex items-center gap-2">
               <span className="figures w-6 shrink-0 text-sm font-bold text-ink-3">{String(i + 1).padStart(2, "0")}</span>
-              <input aria-label={`Milestone ${i + 1} description`} className={inputCls} value={r.description} onChange={(e) => update(i, { description: e.target.value })} placeholder={i === 0 ? "Wireframes" : "Next deliverable"} />
+              <input aria-label={`Milestone ${i + 1} description`} className={inputCls} value={r.description} onChange={(e) => update(i, { description: e.target.value })} placeholder={i === 0 ? "Wireframes" : "Next deliverable"} maxLength={200} />
               <input
                 aria-label={`Milestone ${i + 1} amount`}
                 className={`${inputCls} figures w-28 shrink-0 text-right sm:w-36`}

@@ -87,6 +87,14 @@ export function period(seconds: number) {
   return duration(seconds);
 }
 
+/** The escrow refuses any one text longer than this (MAX_TEXT_BYTES in the contract). */
+export const MAX_TEXT_BYTES = 4000;
+
+/** Size of a text the way the contract counts it: UTF-8 bytes, so "ệ" counts as 3. */
+export function byteLength(text: string) {
+  return new TextEncoder().encode(text).length;
+}
+
 export function sameAddr(a?: string, b?: string) {
   return !!a && !!b && a.toLowerCase() === b.toLowerCase();
 }

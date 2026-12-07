@@ -462,7 +462,7 @@ function MilestoneRow({
         <div className="space-y-2.5 border-t border-rule pt-3 sm:pl-8">
           {roles.isFreelancer && pending && (
             <div className="flex flex-col gap-2 sm:flex-row">
-              <input aria-label="Link to the work" className={inputCls} value={text} onChange={(e) => setText(e.target.value)} placeholder="Link to the work (https://, ipfs://…)" />
+              <input aria-label="Link to the work" className={inputCls} value={text} onChange={(e) => setText(e.target.value)} placeholder="Link to the work (https://, ipfs://…)" maxLength={1000} />
               <Button disabled={!text.trim()} busy={busy === label("Submitting")} onClick={() => send(label("Submitting"), "submitMilestone", [dealId, i, text.trim()])}>
                 Submit work
               </Button>
@@ -504,7 +504,7 @@ function MilestoneRow({
           {canAskChanges && (
             <div className="space-y-1.5 pt-1">
               <div className="flex flex-col gap-2 sm:flex-row">
-                <input aria-label="Note to the freelancer" className={inputCls} value={text} onChange={(e) => setText(e.target.value)} placeholder="Not right yet? Say what to change" />
+                <input aria-label="Note to the freelancer" className={inputCls} value={text} onChange={(e) => setText(e.target.value)} placeholder="Not right yet? Say what to change" maxLength={1000} />
                 <Button variant="ghost" disabled={!text.trim()} busy={busy === label("Requesting changes on")} onClick={() => send(label("Requesting changes on"), "requestRevision", [dealId, i, text.trim()])}>
                   Ask for changes
                 </Button>

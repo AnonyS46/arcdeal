@@ -6,6 +6,7 @@ const FRIENDLY: Record<string, string> = {
   InvalidMilestones: "Add between 1 and 20 milestones, each with a description and amount.",
   InvalidReviewPeriod: "Review period must be between 5 minutes and 30 days.",
   InvalidDeliveryPeriod: "Delivery time must be between 5 minutes and 365 days.",
+  TextTooLong: "One of the texts is too long. Each title, description, link or note can hold 4,000 characters, and accented letters count as two or three.",
   ArbiterNotAllowed: "That arbiter is not approved by ArcDeal. Use the platform's arbiter instead.",
   EnforcedPause: "ArcDeal has paused new deals and hires for now. Money already locked can still be paid out or returned.",
   InvalidFee: "Fee is out of range.",
