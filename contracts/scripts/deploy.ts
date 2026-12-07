@@ -25,9 +25,34 @@ const publicClient = await viem.getPublicClient();
 const [deployer, ...others] = await viem.getWalletClients();
 const chainId = await publicClient.getChainId();
 
-const feeBps = Number(process.env.FEE_BPS ?? 100);
-const feeRecipient = getAddress(process.env.FEE_RECIPIENT ?? deployer.account.address);
-const arbiter = getAddress(process.env.ARBITER ?? deployer.account.address);
+function fail(problem: string): never {
+  console.error(`Nothing was deployed. ${problem}`);
+  process.exit(1);
+}
+
+/** A setting from the environment. Blank counts as unset, which is what `source .env` leaves for an empty line. */
+function setting(name: string): string | undefined {
+  return process.env[name]?.trim() || undefined;
+}
+
+function addressSetting(name: string, fallback: `0x${string}`): `0x${string}` {
+  const value = setting(name);
+  if (!value) return fallback;
+  try {
+    return getAddress(value);
+  } catch {
+    fail(`${name} is not a valid address: "${value}".`);
+  }
+}
+
+// The contract refuses more than 1,000 (10%).
+const feeBps = Number(setting("FEE_BPS") ?? 100);
+if (!Number.isInteger(feeBps) || feeBps < 0 || feeBps > 1_000) {
+  fail(`FEE_BPS must be a whole number from 0 to 1000 (100 means 1%), not "${process.env.FEE_BPS}".`);
+}
+const feeRecipient = addressSetting("FEE_RECIPIENT", deployer.account.address);
+const arbiter = addressSetting("ARBITER", deployer.account.address);
+const named = (a: `0x${string}`) => `${getAddress(a)}${isAddressEqual(a, deployer.account.address) ? " (the deployer)" : ""}`;
 
 console.log(`Chain ${chainId} — deployer ${deployer.account.address}`);
 
@@ -37,8 +62,7 @@ console.log(`Chain ${chainId} — deployer ${deployer.account.address}`);
 if (ARC_TOKENS[chainId] && isAddressEqual(arbiter, deployer.account.address)) {
   const problem = "The default arbiter is the deployer, so one key would run the platform and settle every dispute.";
   if (chainId === ARC_MAINNET) {
-    console.error(`Nothing was deployed. ${problem} Set ARBITER to a separate, neutral address and run this again.`);
-    process.exit(1);
+    fail(`${problem} Set ARBITER to a separate, neutral address and run this again.`);
   }
   console.warn(`Warning: ${problem} Fine for a testnet trial. Set ARBITER before real money is involved.`);
 }
@@ -67,8 +91,8 @@ const escrow = await viem.deployContract("ArcEscrow", [
 const blockNumber = await publicClient.getBlockNumber();
 
 console.log(`ArcEscrow deployed at ${escrow.address} (block ${blockNumber})`);
-console.log(`  fee ${feeBps} bps → ${feeRecipient}`);
-console.log(`  default arbiter ${arbiter}`);
+console.log(`  fee ${feeBps / 100}% of each freelancer payout, sent straight to ${named(feeRecipient)}`);
+console.log(`  default arbiter ${named(arbiter)}`);
 
 const all: Record<string, unknown> = existsSync(outFile) ? JSON.parse(readFileSync(outFile, "utf8")) : {};
 all[String(chainId)] = {
