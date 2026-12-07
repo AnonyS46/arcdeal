@@ -9,6 +9,7 @@ import { LANGS, useCopy, useLang } from "@/lib/i18n";
 import { DevAccounts } from "./DevAccounts";
 import { Icon } from "./Icon";
 import { LogoMark } from "./Logo";
+import { NotificationBell } from "./NotificationBell";
 import { buttonBase, buttonStyles } from "./ui";
 import { WalletButton } from "./WalletButton";
 
@@ -107,6 +108,7 @@ export function Header() {
             <NewDealButton />
           </Suspense>
           <LangSwitch />
+          <NotificationBell />
           <WalletButton short="Connect" />
         </nav>
       </div>
