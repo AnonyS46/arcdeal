@@ -1,17 +1,28 @@
 import { connectorsForWallets, type WalletList } from "@rainbow-me/rainbowkit";
 import {
+  argentWallet,
+  backpackWallet,
   baseAccount,
+  binanceWallet,
   bitgetWallet,
   braveWallet,
-  binanceWallet,
+  bybitWallet,
+  coin98Wallet,
+  gateWallet,
+  imTokenWallet,
   injectedWallet,
+  krakenWallet,
+  ledgerWallet,
   metaMaskWallet,
+  oneKeyWallet,
   okxWallet,
   phantomWallet,
   rabbyWallet,
   rainbowWallet,
   safepalWallet,
+  tokenPocketWallet,
   trustWallet,
+  uniswapWallet,
   walletConnectWallet,
   zerionWallet,
 } from "@rainbow-me/rainbowkit/wallets";
@@ -30,11 +41,29 @@ const wallets: WalletList = projectId
   ? [
       {
         groupName: "Popular",
-        wallets: [metaMaskWallet, okxWallet, rainbowWallet, baseAccount, trustWallet, rabbyWallet],
+        wallets: [metaMaskWallet, okxWallet, trustWallet, binanceWallet, bitgetWallet, rabbyWallet, baseAccount, walletConnectWallet],
       },
       {
-        groupName: "More wallets",
-        wallets: [bitgetWallet, binanceWallet, phantomWallet, zerionWallet, safepalWallet, braveWallet, walletConnectWallet],
+        // "Popular" and "Other" are RainbowKit's own group names, so its modal translates them.
+        groupName: "Other",
+        wallets: [
+          rainbowWallet,
+          phantomWallet,
+          bybitWallet,
+          coin98Wallet,
+          safepalWallet,
+          tokenPocketWallet,
+          imTokenWallet,
+          gateWallet,
+          krakenWallet,
+          zerionWallet,
+          uniswapWallet,
+          backpackWallet,
+          oneKeyWallet,
+          ledgerWallet,
+          argentWallet,
+          braveWallet,
+        ],
       },
     ]
   : // Named wallets fall back to WalletConnect when their extension is missing, which needs a
