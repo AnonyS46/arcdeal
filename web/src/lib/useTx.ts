@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { Abi } from "viem";
 import { useAccount, usePublicClient, useWriteContract } from "wagmi";
 import { friendlyError, isRefusal } from "./errors";
+import { useLang } from "./i18n";
 
 type WriteArgs = Parameters<ReturnType<typeof useWriteContract>["writeContractAsync"]>[0];
 
@@ -20,6 +21,7 @@ export function useTx() {
   const publicClient = usePublicClient();
   const { address: account } = useAccount();
   const queryClient = useQueryClient();
+  const { lang } = useLang();
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lastHash, setLastHash] = useState<`0x${string}` | null>(null);
@@ -40,11 +42,11 @@ export function useTx() {
       const hash = await writeContractAsync(args);
       setLastHash(hash);
       const receipt = await publicClient!.waitForTransactionReceipt({ hash });
-      if (receipt.status !== "success") throw new Error("Transaction reverted on-chain.");
+      if (receipt.status !== "success") throw new Error(lang === "vi" ? "Giao dịch bị từ chối trên chuỗi." : "Transaction reverted on-chain.");
       await queryClient.invalidateQueries();
       return hash;
     } catch (e) {
-      setError(friendlyError(e));
+      setError(friendlyError(e, lang));
       return null;
     } finally {
       setPending(null);
