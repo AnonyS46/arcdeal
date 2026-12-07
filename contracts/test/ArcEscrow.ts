@@ -771,6 +771,111 @@ describe("ArcEscrow", async () => {
     });
   });
 
+  describe("pause and ownership", () => {
+    it("a pause stops new deals and new starts, never the way out", async () => {
+      const open = await createDeal([usd("100")]);
+      const job = await postJob([usd("50")]);
+      await escrow.write.submitProposal([job, "I can do this"], { account: freelancer.account });
+      const active = await createDeal([usd("100"), usd("300")]);
+      await escrow.write.acceptDeal([active], { account: freelancer.account });
+
+      await viem.assertions.revertWithCustomError(
+        escrow.write.pause({ account: stranger.account }),
+        escrow,
+        "OwnableUnauthorizedAccount",
+      );
+      await escrow.write.pause();
+      assert.equal(await escrow.read.paused(), true);
+
+      await viem.assertions.revertWithCustomError(
+        escrow.write.createDeal(
+          [freelancer.account.address, usdc.address, zeroAddress, 24n * HOUR, 30n * DAY, "t", "d", ["a"], [usd("1")]],
+          { account: client.account },
+        ),
+        escrow,
+        "EnforcedPause",
+      );
+      await viem.assertions.revertWithCustomError(
+        escrow.write.acceptDeal([open], { account: freelancer.account }),
+        escrow,
+        "EnforcedPause",
+      );
+      await viem.assertions.revertWithCustomError(
+        escrow.write.submitProposal([job, "me too"], { account: stranger.account }),
+        escrow,
+        "EnforcedPause",
+      );
+      await viem.assertions.revertWithCustomError(
+        escrow.write.hireFreelancer([job, 0n], { account: client.account }),
+        escrow,
+        "EnforcedPause",
+      );
+
+      // Work in progress carries on to the end.
+      await escrow.write.submitMilestone([active, 0n, "v1"], { account: freelancer.account });
+      await escrow.write.requestRevision([active, 0n, "tighten it"], { account: client.account });
+      await escrow.write.submitMilestone([active, 0n, "v2"], { account: freelancer.account });
+      await escrow.write.approveMilestone([active, 0n], { account: client.account });
+      await escrow.write.openDispute([active, 1n, "scope changed"], { account: freelancer.account });
+      await escrow.write.resolveDispute([active, 1n, 5000], { account: arbiter.account });
+      assert.equal((await escrow.read.getDeal([active])).status, DealStatus.Completed);
+
+      // Money that had not started work goes back to the client.
+      await escrow.write.withdrawProposal([job, 0n], { account: freelancer.account });
+      await escrow.write.cancelDeal([job], { account: client.account });
+      await escrow.write.cancelDeal([open], { account: client.account });
+      assert.equal(await bal(escrow.address), 0n);
+
+      await viem.assertions.revertWithCustomError(
+        escrow.write.unpause({ account: stranger.account }),
+        escrow,
+        "OwnableUnauthorizedAccount",
+      );
+      await escrow.write.unpause();
+      await createDeal();
+    });
+
+    it("held payments can be withdrawn during a pause", async () => {
+      const id = await createDeal([usd("100")]);
+      await escrow.write.acceptDeal([id], { account: freelancer.account });
+      await usdc.write.setBlocked([freelancer.account.address, true]);
+      await escrow.write.pause();
+      await escrow.write.approveMilestone([id, 0n], { account: client.account });
+      await usdc.write.setBlocked([freelancer.account.address, false]);
+      await escrow.write.withdraw([usdc.address], { account: freelancer.account });
+      assert.equal(await bal(freelancer.account.address), usd("99"));
+    });
+
+    it("ownership moves in two steps and cannot be given up", async () => {
+      await escrow.write.transferOwnership([stranger.account.address]);
+      // Nothing changes until the new owner accepts.
+      assert.equal(getAddress(await escrow.read.owner()), getAddress(owner.account.address));
+      assert.equal(getAddress(await escrow.read.pendingOwner()), getAddress(stranger.account.address));
+      await viem.assertions.revertWithCustomError(
+        escrow.write.pause({ account: stranger.account }),
+        escrow,
+        "OwnableUnauthorizedAccount",
+      );
+      await viem.assertions.revertWithCustomError(
+        escrow.write.acceptOwnership({ account: client.account }),
+        escrow,
+        "OwnableUnauthorizedAccount",
+      );
+
+      await escrow.write.acceptOwnership({ account: stranger.account });
+      assert.equal(getAddress(await escrow.read.owner()), getAddress(stranger.account.address));
+      await viem.assertions.revertWithCustomError(escrow.write.pause(), escrow, "OwnableUnauthorizedAccount");
+      await escrow.write.pause({ account: stranger.account });
+
+      await viem.assertions.revertWithCustomError(
+        escrow.read.renounceOwnership({ account: stranger.account.address }),
+        escrow,
+        "RenounceDisabled",
+      );
+      assert.equal(getAddress(await escrow.read.owner()), getAddress(stranger.account.address));
+    });
+  });
+
   it("fee changes do not affect existing deals; fee is capped", async () => {
     const id = await createDeal([usd("100")]);
     await escrow.write.setFeeBps([500]);

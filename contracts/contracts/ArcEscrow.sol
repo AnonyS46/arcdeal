@@ -4,6 +4,8 @@ pragma solidity ^0.8.28;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 /// @title ArcEscrow — milestone-based stablecoin escrow for Arc
@@ -18,9 +20,12 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 ///         hold up the other party's money.
 ///         A deal created without a freelancer is an open job: freelancers send
 ///         proposals (cover letters), and the client hires one of them.
+///         The owner can pause the contract in an emergency. A pause stops new deals
+///         and new starts only: work in progress can still be delivered, paid,
+///         refunded, disputed and settled, and deals not yet started can be cancelled.
 /// @dev Uses the ERC-20 interface of stablecoins (6 decimals on Arc). Native
 ///      value is never accepted, which sidesteps Arc's native-transfer rules.
-contract ArcEscrow is Ownable, ReentrancyGuard {
+contract ArcEscrow is Ownable2Step, Pausable, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     // ─────────────────────────────── Types ────────────────────────────────
@@ -173,6 +178,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     error DeadlineNotReached();
     error DisputePeriodNotOver();
     error NothingToWithdraw();
+    error RenounceDisabled();
     error NotOpenJob();
     error AlreadyProposed();
     error InvalidProposal();
@@ -220,7 +226,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         string calldata description,
         string[] calldata milestoneDescriptions,
         uint256[] calldata amounts
-    ) external nonReentrant returns (uint256 dealId) {
+    ) external nonReentrant whenNotPaused returns (uint256 dealId) {
         if (freelancer == msg.sender) revert InvalidAddress();
         if (!allowedTokens[token]) revert TokenNotAllowed();
         if (reviewPeriod < MIN_REVIEW_PERIOD || reviewPeriod > MAX_REVIEW_PERIOD) revert InvalidReviewPeriod();
@@ -261,7 +267,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
 
     /// @notice Freelancer accepts the terms; the client can no longer cancel and
     ///         the delivery clock starts.
-    function acceptDeal(uint256 dealId) external exists(dealId) {
+    function acceptDeal(uint256 dealId) external whenNotPaused exists(dealId) {
         Deal storage d = _deals[dealId];
         if (msg.sender != d.freelancer) revert NotFreelancer();
         if (d.status != DealStatus.Open) revert WrongDealStatus();
@@ -291,7 +297,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
     // ──────────────────────────── Open jobs ───────────────────────────────
 
     /// @notice Apply to an open job with a cover letter. One proposal per freelancer per job.
-    function submitProposal(uint256 dealId, string calldata letter) external exists(dealId) {
+    function submitProposal(uint256 dealId, string calldata letter) external whenNotPaused exists(dealId) {
         Deal storage d = _deals[dealId];
         if (d.freelancer != address(0) || d.status != DealStatus.Open) revert NotOpenJob();
         if (msg.sender == d.client || msg.sender == d.arbiter) revert InvalidAddress();
@@ -320,7 +326,7 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
 
     /// @notice The client hires the author of a proposal. Work starts at once:
     ///         by applying, the freelancer already agreed to the posted terms.
-    function hireFreelancer(uint256 dealId, uint256 index) external exists(dealId) {
+    function hireFreelancer(uint256 dealId, uint256 index) external whenNotPaused exists(dealId) {
         Deal storage d = _deals[dealId];
         if (msg.sender != d.client) revert NotClient();
         if (d.freelancer != address(0) || d.status != DealStatus.Open) revert NotOpenJob();
@@ -657,5 +663,23 @@ contract ArcEscrow is Ownable, ReentrancyGuard {
         if (token == address(0)) revert InvalidAddress();
         allowedTokens[token] = allowed;
         emit TokenAllowed(token, allowed);
+    }
+
+    /// @notice Emergency stop for anything that brings a deal to life: creating, accepting,
+    ///         applying and hiring. Nothing that pays out or returns money is affected,
+    ///         so a pause cannot lock funds.
+    function pause() external onlyOwner {
+        _pause();
+    }
+
+    function unpause() external onlyOwner {
+        _unpause();
+    }
+
+    /// @notice Ownership can be handed over (in two steps: the new owner has to accept)
+    ///         but not given up, which would leave nobody able to lift a pause or
+    ///         replace an arbiter.
+    function renounceOwnership() public pure override {
+        revert RenounceDisabled();
     }
 }
