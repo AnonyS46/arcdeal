@@ -2,7 +2,7 @@
 
 # ArcDeal — Escrow theo milestone trên Arc
 
-dApp escrow cho freelancer/dịch vụ: client khoá USDC hoặc EURC vào hợp đồng, freelancer giao từng milestone, tiền được giải ngân theo từng mốc. Có trọng tài xử lý tranh chấp. Lý do chọn ý tưởng này nằm trong [ARC_DAPP_SURVEY.md](ARC_DAPP_SURVEY.md).
+dApp escrow cho freelancer/dịch vụ: client khoá USDC hoặc EURC vào hợp đồng, freelancer giao từng milestone, tiền được trả theo từng mốc. Có trọng tài xử lý tranh chấp. Lý do chọn ý tưởng này nằm trong [ARC_DAPP_SURVEY.md](ARC_DAPP_SURVEY.md).
 
 ## Cấu trúc
 
@@ -11,12 +11,51 @@ contracts/   Hardhat 3 + viem: ArcEscrow.sol, MockStablecoin.sol, test, script d
 web/         Next.js 16 + wagmi + RainbowKit: giao diện dApp
 ```
 
-- `contracts/contracts/ArcEscrow.sol`: tạo deal (nạp đủ tiền ngay), freelancer chấp nhận hoặc từ chối, nộp milestone, client duyệt hoặc yêu cầu sửa. Freelancer tự rút tiền nếu client không phản hồi hết thời gian review. Freelancer có thể hoàn tiền cho client. Mỗi bên đều có thể mở tranh chấp, trọng tài chia tỉ lệ (0–100%). Phí nền tảng tối đa 10%, được chốt lúc tạo deal.
-- `scripts/deploy.ts`: trên Arc dùng USDC/EURC chính thức, trên local thì deploy token giả. Script ghi địa chỉ vào `web/src/config/deployments.json`.
-- Web có các trang:
-  - Dashboard: tab Client, Freelancer, Arbiter.
-  - Tạo deal: approve rồi createDeal.
-  - Chi tiết deal: mọi hành động, kèm lịch sử event on-chain.
+- `contracts/contracts/ArcEscrow.sol`: toàn bộ luật giữ và trả tiền, xem mục dưới.
+- `contracts/scripts/deploy.ts`: trên Arc dùng USDC/EURC chính thức, trên local thì deploy token giả. Script ghi địa chỉ vào `web/src/config/deployments.json`.
+- `web/`: giao diện, đọc thẳng từ hợp đồng, không có máy chủ riêng.
+
+## Luật của hợp đồng
+
+Hợp đồng giữ tiền và áp cùng một bộ luật cho cả hai bên.
+
+**Tạo deal**
+
+- Client nạp đủ toàn bộ ngân sách ngay khi tạo deal, chia thành tối đa 20 milestone.
+- Có hai cách: chỉ định sẵn một freelancer, hoặc đăng job mở để freelancer gửi thư ứng tuyển (tối đa 100 thư) rồi client thuê một người.
+- Mỗi deal đặt hai khoảng thời gian: hạn giao bài (5 phút đến 365 ngày) và thời gian xem xét (5 phút đến 30 ngày). Hạn giao tính từ lúc freelancer nhận việc hoặc được thuê.
+- Trước khi freelancer nhận việc, client huỷ được và nhận lại toàn bộ tiền. Freelancer cũng có thể từ chối.
+
+**Giao bài và trả tiền**
+
+- Freelancer nộp từng milestone kèm đường link tới sản phẩm.
+- Client duyệt để trả tiền, hoặc yêu cầu sửa. Mỗi milestone được yêu cầu sửa tối đa 3 lần, và chỉ trong thời gian xem xét.
+- Hết thời gian xem xét mà client im lặng, freelancer tự nhận tiền milestone đó.
+- Quá hạn giao mà milestone chưa được nộp, client tự lấy lại tiền của milestone đó. Freelancer vẫn nộp muộn được cho đến khi client lấy lại tiền. Sau mỗi lần bị yêu cầu sửa, freelancer luôn còn ít nhất một khoảng bằng thời gian xem xét để làm lại.
+- Freelancer có thể trả lại tiền một milestone cho client bất cứ lúc nào.
+
+**Tranh chấp**
+
+- Freelancer mở tranh chấp được trên mọi milestone chưa thanh toán. Client mở được cho đến khi hết thời gian xem xét của milestone đó.
+- Trọng tài chia tiền theo tỉ lệ 0–100%. Trọng tài có 14 ngày. Quá hạn mà chưa xử thì một trong hai bên có thể chia đôi milestone, và trọng tài vẫn xử được cho đến khi có người chia.
+- Trong lúc tranh chấp, client có thể trả đủ hoặc freelancer có thể trả lại tiền để kết thúc mà không cần trọng tài.
+- Một deal chỉ dùng được trọng tài mặc định hoặc trọng tài đã được owner duyệt (`setArbiterAllowed`).
+
+**Giữ tiền an toàn**
+
+- Nếu token từ chối chuyển tiền cho một ví (ví dụ ví bị bên phát hành token chặn), lệnh trả tiền vẫn thành công. Phần tiền đó được hợp đồng giữ hộ dưới tên ví nhận, và ví đó tự rút sau bằng `withdraw`. Nhờ vậy một ví bị chặn không làm kẹt tiền của bên còn lại.
+- Phí nền tảng tối đa 10%, trừ vào phần freelancer nhận. Mức phí và trọng tài được chốt lúc tạo deal, đổi sau đó không ảnh hưởng deal cũ.
+- Owner có thể tạm dừng (`pause`). Việc này chỉ chặn tạo deal mới, nhận việc, gửi thư ứng tuyển và thuê người. Mọi đường lấy tiền ra vẫn chạy.
+- Quyền owner chuyển theo hai bước (`transferOwnership` rồi `acceptOwnership`) và không thể từ bỏ.
+- Mỗi đoạn chữ lưu cùng deal (tiêu đề, mô tả, link, lý do) dài tối đa 4.000 byte.
+
+## Giao diện web
+
+- Trang chủ: khi chưa nối ví là trang giới thiệu cách hoạt động. Khi đã nối ví là danh sách deal với bốn tab: "I'm paying", "I'm getting paid", "My proposals", "I'm arbiter".
+- `/jobs` (Find work): các job mở đã khoá đủ tiền, freelancer gửi thư ứng tuyển.
+- `/deals/new`: tạo deal qua hai lần xác nhận trong ví: cho phép hợp đồng chuyển token, rồi khoá tiền và tạo deal.
+- `/deals/[id]`: tấm séc của deal, từng milestone với hạn giao, thời gian xem xét, số lần đã yêu cầu sửa và tranh chấp, các nút hành động theo vai của ví đang nối, và lịch sử event on-chain.
+- Trên mọi trang: nếu hợp đồng đang giữ hộ tiền cho ví đang nối thì có khung báo số tiền kèm nút rút.
 
 ## Chạy local (không cần ví)
 
@@ -38,7 +77,11 @@ cd contracts && npm run deploy:local
 cd web && npm install && NEXT_PUBLIC_NETWORK=local npm run dev
 ```
 
-Mở http://localhost:3000. Thanh "Dev accounts" cho phép đổi qua lại giữa Arbiter, Client và Freelancer, đều là tài khoản có sẵn của Hardhat và mỗi tài khoản có 100.000 USDC/EURC giả. Nhờ đó bạn thử được toàn bộ luồng mà không cần MetaMask.
+Mở http://localhost:3000. Thanh "Demo accounts" cho phép đổi qua lại giữa Arbiter / owner, Client, Freelancer và Freelancer 2. Đây là các tài khoản có sẵn của Hardhat, mỗi tài khoản có 100.000 USDC/EURC giả, nên bạn thử được toàn bộ luồng mà không cần MetaMask.
+
+Mỗi lần tắt `hardhat node` là chuỗi local mất hết dữ liệu: bật lại thì chạy lại `npm run deploy:local`.
+
+Token giả có hàm `setBlocked(address, bool)` ai cũng gọi được, dùng để thử trường hợp ví nhận bị chặn và tiền được giữ hộ.
 
 ## Deploy lên Arc Testnet
 
@@ -49,7 +92,7 @@ Mở http://localhost:3000. Thanh "Dev accounts" cho phép đổi qua lại gi�
      cd contracts && npx hardhat keystore set ARC_DEPLOYER_PRIVATE_KEY
      ```
    - Hoặc chép `contracts/.env.example` thành `.env` rồi điền vào (đừng commit file này).
-3. Tuỳ chọn: đặt `FEE_BPS`, `FEE_RECIPIENT`, `ARBITER`. Nếu bỏ trống thì mặc định là 1% phí, và cả hai vai trò còn lại đều là ví deployer.
+3. Tuỳ chọn: đặt `FEE_BPS`, `FEE_RECIPIENT`, `ARBITER`. Nếu bỏ trống thì phí là 1%, còn ví nhận phí và trọng tài mặc định đều là ví deployer. Trên testnet script chỉ cảnh báo việc trọng tài trùng ví deployer. Trên mainnet script **từ chối deploy** trong trường hợp đó: hãy đặt `ARBITER` là một địa chỉ trung lập riêng.
 4. Deploy:
    ```bash
    cd contracts && npm run deploy:arcTestnet
@@ -62,6 +105,8 @@ Mở http://localhost:3000. Thanh "Dev accounts" cho phép đổi qua lại gi�
 
 Muốn kết nối MetaMask hoặc Rabby: RainbowKit sẽ tự thêm mạng Arc Testnet (chainId `5042002`, RPC `https://rpc.testnet.arc.io`). Client cần có USDC/EURC test trên Arc để tạo deal.
 
+**Nên thử trên testnet: ví bị chặn.** Arc Testnet có sẵn một địa chỉ bị chặn để thử, `0x70997970C51812dc3A010C7d01b50e0d17dc79C8` ([tài liệu Arc](https://docs.arc.io/arc/references/contract-addresses#test-addresses-for-restricted-transfer-behavior)). Deploy với `FEE_RECIPIENT` là địa chỉ đó, rồi cho client duyệt một milestone. Kết quả đúng: lệnh duyệt thành công, freelancer nhận đủ phần của mình, còn khoản phí nằm lại trong hợp đồng dưới tên địa chỉ kia (event `PaymentHeld`, đọc bằng `owed(token, address)`).
+
 ## Biến môi trường của web
 
 | Biến | Giá trị | Ghi chú |
@@ -72,15 +117,30 @@ Muốn kết nối MetaMask hoặc Rabby: RainbowKit sẽ tự thêm mạng Arc 
 ## Lưu ý về Arc
 
 - Gas trả bằng USDC. USDC dạng ERC-20 (`0x3600…0000`) có 6 decimals, còn số dư native có 18 decimals.
+- Arc chặn chuyển USDC tới hoặc từ địa chỉ nằm trong danh sách chặn. Đây là lý do hợp đồng giữ hộ tiền thay vì để cả lệnh trả tiền thất bại.
 - Contract chỉ nhận token nằm trong allowlist (USDC, EURC). Owner có thể thêm token bằng `setTokenAllowed`.
-- Trước khi lên mainnet cần audit. Trọng tài hiện là một địa chỉ đơn lẻ, nên cân nhắc dùng multisig.
+
+## Trước khi chạy tiền thật
+
+- Hợp đồng **chưa được audit**.
+- Chuyển quyền owner sang một multisig: ví deployer gọi `transferOwnership(<multisig>)`, rồi multisig gọi `acceptOwnership()`.
+- Trọng tài nên là một bên trung lập, tách khỏi owner. Hiện trọng tài của mỗi deal là một địa chỉ, chưa có hội đồng nhiều người, chưa có chỗ nộp bằng chứng hay kháng nghị.
+- Các giới hạn đã biết:
+  - Mở tranh chấp không bắt buộc ghi lý do. Nếu trọng tài im lặng đủ 14 ngày thì cả tranh chấp vô cớ cũng kết thúc bằng chia đôi.
+  - Ví bị chặn vĩnh viễn không đổi được địa chỉ nhận cho khoản đang được giữ hộ.
+  - Token gửi nhầm thẳng vào hợp đồng (không qua deal) không lấy lại được.
+  - Job mở chỉ có giới hạn 100 thư ứng tuyển, chưa có cách chống spam nào khác.
 
 ## Kiểm tra đã chạy
 
-- 11 test contract đều pass.
+- 35 test contract đều pass (`cd contracts && npm test`).
 - `next build`, `tsc` và `eslint` đều sạch.
-- Đã test end-to-end trên trình duyệt với chain local:
-  1. Tạo deal 100 + 300 USDC.
-  2. Freelancer chấp nhận deal, nộp milestone 1, client duyệt.
-  3. Client mở tranh chấp ở milestone 2, trọng tài chia 60%.
-  4. Deal chuyển sang Completed và escrow còn 0.
+- Đã thử trên trình duyệt với chain local:
+  1. Tạo deal từ form, freelancer nhận việc, nộp bài, client duyệt.
+  2. Client yêu cầu sửa tới giới hạn 3 lần, sau đó chỉ còn duyệt hoặc tranh chấp.
+  3. Hết thời gian xem xét, freelancer tự nhận tiền.
+  4. Quá hạn giao, client lấy lại tiền milestone chưa nộp.
+  5. Trọng tài chia một tranh chấp. Một tranh chấp khác quá 14 ngày được chia đôi.
+  6. Client thuê freelancer từ một job mở có hai thư ứng tuyển.
+  7. Ví freelancer bị chặn: lệnh trả tiền vẫn thành công và tiền được giữ hộ, rút khi còn bị chặn thì được báo lý do, gỡ chặn thì rút được.
+- Chưa deploy lên Arc Testnet, nên phần thử ví bị chặn với USDC thật của Arc chưa chạy.
