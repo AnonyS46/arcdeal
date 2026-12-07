@@ -6,7 +6,9 @@
       "EURC": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512"
     },
     "deployBlock": "15",
-    "deployedAt": "2026-12-07T14:56:36.674Z"
+    "deployedAt": "2026-12-07T14:56:36.674Z",
+    "profiles": "0x0b306bf915c4d645ff596e518faf3f9669b97016",
+    "reviews": "0x959922be3caee4b8cd9a407cc3ac1c251c2007b1"
   },
   "5042002": {
     "escrow": "0x835f78ebf46ef1342c72ba5aa665c066c385e593",

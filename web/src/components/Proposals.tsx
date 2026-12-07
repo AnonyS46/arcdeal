@@ -9,6 +9,7 @@ import { byteLength, MAX_TEXT_BYTES, money, sameAddr, short } from "@/lib/format
 import { useCopy, useLang, type Lang } from "@/lib/i18n";
 import type { useTx } from "@/lib/useTx";
 import { Icon } from "./Icon";
+import { PersonLink } from "./Person";
 import { Badge, Button, inputCls } from "./ui";
 
 type Proposal = { freelancer: `0x${string}`; createdAt: bigint; withdrawn: boolean; letter: string };
@@ -180,9 +181,9 @@ function ClientReview({
             {k > 0 && <div className="perforation mx-4" aria-hidden />}
             <article className="space-y-3 px-4 py-4 sm:px-5">
               <header className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm">
-                  <span className="figures font-bold text-ink" title={p.freelancer}>{short(p.freelancer)}</span>
-                  <span className="mx-1.5 text-rule-strong">·</span>
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                  <PersonLink address={p.freelancer} withRating />
+                  <span className="text-rule-strong" aria-hidden>·</span>
                   <span className="text-ink-3">{when(p.createdAt, lang)}</span>
                 </p>
                 {isHired ? <Badge label="Hired" /> : p.withdrawn ? <Badge label="Withdrawn" /> : null}

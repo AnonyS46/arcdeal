@@ -11,6 +11,10 @@ const PATHS = {
   dot: "M10 10.01",
   arrow: "M4.5 10h11M11 5.5l4.5 4.5-4.5 4.5",
   search: "M9 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM13.5 13.5l3.5 3.5",
+  star: "M10 2.75l2.2 4.6 5.05.65-3.7 3.5.95 5-4.5-2.45-4.5 2.45.95-5-3.7-3.5 5.05-.65z",
+  bell: "M5 13.5V9a5 5 0 0 1 10 0v4.5l1.5 2h-13zM8.25 17.5a2 2 0 0 0 3.5 0",
+  user: "M10 9.5a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5zM3.5 17.5a6.5 6.5 0 0 1 13 0",
+  pencil: "M12.5 4.5l3 3L7 16H4v-3z",
 } as const;
 
 export type IconName = keyof typeof PATHS;
@@ -21,13 +25,13 @@ export type IconName = keyof typeof PATHS;
  * `className` replaces the default size. The width and height attributes keep an icon at 16px
  * when a caller passes a className without one; any size class still wins over them.
  */
-export function Icon({ name, className = "h-4 w-4" }: { name: IconName; className?: string }) {
+export function Icon({ name, className = "h-4 w-4", filled = false }: { name: IconName; className?: string; filled?: boolean }) {
   return (
     <svg
       width={16}
       height={16}
       viewBox="0 0 20 20"
-      fill="none"
+      fill={filled ? "currentColor" : "none"}
       stroke="currentColor"
       strokeWidth={1.6}
       strokeLinecap="round"

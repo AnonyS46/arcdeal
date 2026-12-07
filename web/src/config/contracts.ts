@@ -3,6 +3,9 @@ import { appChain } from "./chains";
 
 type Deployment = {
   escrow: `0x${string}`;
+  /** Profiles and reviews came after the escrow, so a chain may not have them yet. */
+  profiles?: `0x${string}`;
+  reviews?: `0x${string}`;
   tokens: { USDC: `0x${string}`; EURC: `0x${string}` };
   deployBlock: string;
 };
