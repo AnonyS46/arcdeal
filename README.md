@@ -91,13 +91,17 @@ Token giả có hàm `setBlocked(address, bool)` ai cũng gọi được, dùng 
      ```bash
      cd contracts && npx hardhat keystore set ARC_DEPLOYER_PRIVATE_KEY
      ```
-   - Hoặc chép `contracts/.env.example` thành `.env` rồi điền vào (đừng commit file này).
+     Lần đầu lệnh này bảo bạn đặt mật khẩu cho keystore, rồi mới hỏi khoá.
+   - Hoặc chép `contracts/.env.example` thành `.env` rồi điền vào (đừng commit file này). Hardhat không tự đọc file `.env`, nên phải nạp nó vào shell trước khi deploy:
+     ```bash
+     cd contracts && set -a && source .env && set +a
+     ```
 3. Tuỳ chọn: đặt `FEE_BPS`, `FEE_RECIPIENT`, `ARBITER`. Nếu bỏ trống thì phí là 1%, còn ví nhận phí và trọng tài mặc định đều là ví deployer. Trên testnet script chỉ cảnh báo việc trọng tài trùng ví deployer. Trên mainnet script **từ chối deploy** trong trường hợp đó: hãy đặt `ARBITER` là một địa chỉ trung lập riêng.
 4. Deploy:
    ```bash
    cd contracts && npm run deploy:arcTestnet
    ```
-   Script tự ghi địa chỉ contract vào `web/src/config/deployments.json` (key `5042002`).
+   Nếu dùng keystore, lệnh này hỏi mật khẩu keystore, nên phải chạy trong terminal có người gõ. RPC của testnet đã có sẵn giá trị mặc định (`https://rpc.testnet.arc.io`), muốn đổi thì đặt `ARC_TESTNET_RPC_URL`. Script tự ghi địa chỉ contract vào `web/src/config/deployments.json` (key `5042002`).
 5. Chạy web với testnet (đây là mặc định):
    ```bash
    cd web && npm run dev
