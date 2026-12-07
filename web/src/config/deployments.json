@@ -1,11 +1,11 @@
 {
   "31337": {
-    "escrow": "0xe6e340d132b5f46d1e472debcd681b2abc16e57e",
+    "escrow": "0x9a676e781a523b5d0c0e43731313a708cb607508",
     "tokens": {
-      "USDC": "0x959922be3caee4b8cd9a407cc3ac1c251c2007b1",
-      "EURC": "0x9a9f2ccfde556a7e9ff0848998aa4a0cfd8863ae"
+      "USDC": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+      "EURC": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512"
     },
-    "deployBlock": "37",
-    "deployedAt": "2026-12-06T17:37:09.353Z"
+    "deployBlock": "15",
+    "deployedAt": "2026-12-07T07:47:52.719Z"
   }
 }
