@@ -23,6 +23,17 @@ const REVIEW_OPTIONS = [
   { label: "14 days", seconds: 14 * 86400 },
 ];
 
+// Counted from the moment the freelancer starts. The contract accepts 5 minutes to 365 days.
+const DELIVERY_OPTIONS = [
+  { label: "10 minutes (demo)", seconds: 600 },
+  { label: "7 days", seconds: 7 * 86400 },
+  { label: "14 days", seconds: 14 * 86400 },
+  { label: "30 days", seconds: 30 * 86400 },
+  { label: "60 days", seconds: 60 * 86400 },
+  { label: "90 days", seconds: 90 * 86400 },
+  { label: "180 days", seconds: 180 * 86400 },
+];
+
 function toUnits(v: string, decimals: number) {
   try {
     return v.trim() ? parseUnits(v.trim(), decimals) : 0n;
@@ -40,8 +51,8 @@ export function NewDealForm() {
   const [tokenIdx, setTokenIdx] = useState(0);
   const [mode, setMode] = useState<"direct" | "open">("direct");
   const [freelancer, setFreelancer] = useState("");
-  const [arbiter, setArbiter] = useState("");
   const [review, setReview] = useState(REVIEW_OPTIONS[2].seconds);
+  const [delivery, setDelivery] = useState(DELIVERY_OPTIONS[3].seconds);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [rows, setRows] = useState<Row[]>([{ description: "", amount: "" }]);
@@ -64,16 +75,23 @@ export function NewDealForm() {
     args: address && deployment ? [address, deployment.escrow] : undefined,
     query: { enabled: !!address && !!token && !!deployment },
   });
+  // The owner can pause new deals in an emergency. Running deals are not affected.
+  const paused = useReadContract({
+    address: deployment?.escrow,
+    abi: escrowAbi,
+    functionName: "paused",
+    query: { enabled: !!deployment },
+  });
 
   if (!deployment || !token) return <NotDeployed />;
 
+  const isPaused = paused.data === true;
   const problems: string[] = [];
+  if (isPaused) problems.push("New deals are paused for now.");
   if (mode === "open") {
     // No freelancer yet: they apply after the job is posted.
   } else if (!isAddress(freelancer)) problems.push("Enter the freelancer's wallet address.");
   else if (address && freelancer.toLowerCase() === address.toLowerCase()) problems.push("The freelancer must be a different wallet.");
-  if (arbiter && !isAddress(arbiter)) problems.push("The arbiter address is invalid (leave it empty for the default arbiter).");
-  else if (address && arbiter && arbiter.toLowerCase() === address.toLowerCase()) problems.push("You cannot be your own arbiter.");
   if (!title.trim()) problems.push("Give the deal a title.");
   if (rows.some((r, i) => !r.description.trim() || amounts[i] === 0n)) problems.push("Every milestone needs a description and an amount.");
   if (balance.data !== undefined && total > balance.data) problems.push(`Not enough ${token.symbol}: you have ${money(balance.data, token.address)}.`);
@@ -99,8 +117,9 @@ export function NewDealForm() {
       args: [
         (mode === "open" ? zeroAddress : freelancer) as `0x${string}`,
         token.address,
-        (arbiter || zeroAddress) as `0x${string}`,
+        zeroAddress, // the platform's arbiter
         BigInt(review),
+        BigInt(delivery),
         title.trim(),
         description.trim(),
         rows.map((r) => r.description.trim()),
@@ -121,6 +140,15 @@ export function NewDealForm() {
 
   return (
     <div className="space-y-5">
+      {isPaused && (
+        <p role="status" className="flex items-start gap-2.5 rounded-md border border-rule-strong bg-tint-2 px-3 py-2.5 text-sm leading-relaxed text-ink-2">
+          <Icon name="alert" className="mt-1 h-4 w-4 text-green-deep" />
+          <span>
+            <strong className="font-semibold text-ink">New deals are paused for now.</strong> Deals that are already running are
+            not affected: their milestones can still be paid, returned or disputed.
+          </span>
+        </p>
+      )}
       <section className="space-y-4 rounded-md border border-rule bg-sheet p-4 sm:p-5" aria-labelledby="who">
         <h2 id="who" className="font-bold">The deal</h2>
         <Field label="Title">
@@ -198,7 +226,7 @@ export function NewDealForm() {
           <Icon name="plus" /> Add milestone
         </Button>
 
-        <div className="grid gap-4 border-t border-rule pt-4 sm:grid-cols-2">
+        <div className="grid gap-4 border-t border-rule pt-4 sm:grid-cols-3">
           <Field label="Currency">
             <select className={inputCls} value={tokenIdx} onChange={(e) => setTokenIdx(Number(e.target.value))}>
               {TOKENS.map((t, i) => (
@@ -206,7 +234,14 @@ export function NewDealForm() {
               ))}
             </select>
           </Field>
-          <Field label="Time to review each milestone">
+          <Field label="Deliver within">
+            <select className={inputCls} value={delivery} onChange={(e) => setDelivery(Number(e.target.value))}>
+              {DELIVERY_OPTIONS.map((o) => (
+                <option key={o.seconds} value={o.seconds}>{o.label}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Review within">
             <select className={inputCls} value={review} onChange={(e) => setReview(Number(e.target.value))}>
               {REVIEW_OPTIONS.map((o) => (
                 <option key={o.seconds} value={o.seconds}>{o.label}</option>
@@ -214,18 +249,29 @@ export function NewDealForm() {
             </select>
           </Field>
         </div>
-        <p className="text-xs leading-relaxed text-ink-3">
-          After the freelancer submits a milestone, you have this long to approve it, ask for changes or open a dispute. If you
-          do nothing, the freelancer can claim the payment.
-        </p>
-        <details className="group text-sm">
-          <summary className="cursor-pointer font-semibold text-ink-2 hover:text-ink">Choose your own arbiter (optional)</summary>
-          <div className="pt-3">
-            <Field label="Arbiter's wallet address" hint="Leave empty to use the platform's arbiter. The arbiter only acts if a milestone is disputed.">
-              <input className={`${inputCls} figures`} value={arbiter} onChange={(e) => setArbiter(e.target.value.trim())} placeholder="0x…" autoComplete="off" spellCheck={false} />
-            </Field>
+        <dl className="space-y-1.5 text-xs leading-relaxed text-ink-2">
+          <div>
+            <dt className="inline font-semibold text-ink">Deliver within.</dt>{" "}
+            <dd className="inline">
+              The freelancer has this long, from the moment they start, to submit every milestone. After that you can take back
+              the money for any milestone not yet submitted.
+            </dd>
           </div>
-        </details>
+          <div>
+            <dt className="inline font-semibold text-ink">Review within.</dt>{" "}
+            <dd className="inline">
+              Once a milestone is submitted, you have this long to approve it, ask for changes (up to 3 times) or open a
+              dispute. If you do nothing, the freelancer can claim the payment.
+            </dd>
+          </div>
+          <div>
+            <dt className="inline font-semibold text-ink">If you disagree.</dt>{" "}
+            <dd className="inline">
+              Either side can open a dispute and ArcDeal&apos;s arbiter decides how the milestone is split. With no decision
+              after 14 days, either side can split it evenly.
+            </dd>
+          </div>
+        </dl>
       </section>
 
       <section className="guilloche space-y-4 rounded-md border border-green/30 p-4 sm:p-5" aria-labelledby="fund">
