@@ -102,8 +102,12 @@ export function TxStatus({ error, pending, hash }: { error?: string | null; pend
   );
 }
 
-export const inputCls =
-  "w-full min-h-10 rounded-md border border-rule-strong bg-sheet px-3 py-2 text-base text-ink outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-ink-3 focus:border-green focus:shadow-[0_0_0_3px_rgb(46_107_87/0.18)] aria-[invalid=true]:border-vermilion aria-[invalid=true]:focus:border-vermilion aria-[invalid=true]:focus:shadow-[0_0_0_3px_rgb(184_67_47/0.18)] sm:text-sm";
+/** A text field's border, padding, type and focus/invalid states, without a width. */
+export const inputBase =
+  "min-h-10 rounded-md border border-rule-strong bg-sheet px-3 py-2 text-base text-ink outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-ink-3 focus:border-green focus:shadow-[0_0_0_3px_rgb(46_107_87/0.18)] aria-[invalid=true]:border-vermilion aria-[invalid=true]:focus:border-vermilion aria-[invalid=true]:focus:shadow-[0_0_0_3px_rgb(184_67_47/0.18)] sm:text-sm";
+
+/** The usual field: as wide as its container. For a fixed width, start from `inputBase` (two widths on one element do not mix). */
+export const inputCls = `w-full ${inputBase}`;
 
 export function Field({ label, hint, children, className = "" }: { label: string; hint?: string; children: ReactNode; className?: string }) {
   return (

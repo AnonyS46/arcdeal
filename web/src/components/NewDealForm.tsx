@@ -11,7 +11,7 @@ import { byteLength, MAX_TEXT_BYTES, money } from "@/lib/format";
 import { useTx } from "@/lib/useTx";
 import { NotDeployed } from "./NotDeployed";
 import { Icon } from "./Icon";
-import { Button, Field, inputCls, TxStatus } from "./ui";
+import { Button, Field, inputBase, inputCls, TxStatus } from "./ui";
 
 type Row = { description: string; amount: string };
 
@@ -220,10 +220,10 @@ export function NewDealForm() {
           {rows.map((r, i) => (
             <li key={i} className="flex items-center gap-2">
               <span className="figures w-6 shrink-0 text-sm font-bold text-ink-3">{String(i + 1).padStart(2, "0")}</span>
-              <input aria-label={`Milestone ${i + 1} description`} className={inputCls} value={r.description} onChange={(e) => update(i, { description: e.target.value })} placeholder={i === 0 ? "Wireframes" : "Next deliverable"} maxLength={200} />
+              <input aria-label={`Milestone ${i + 1} description`} className={`${inputBase} min-w-0 flex-1`} value={r.description} onChange={(e) => update(i, { description: e.target.value })} placeholder={i === 0 ? "Wireframes" : "Next deliverable"} maxLength={200} />
               <input
                 aria-label={`Milestone ${i + 1} amount`}
-                className={`${inputCls} figures w-28 shrink-0 text-right sm:w-36`}
+                className={`${inputBase} figures w-28 shrink-0 text-right sm:w-36`}
                 inputMode="decimal"
                 value={r.amount}
                 onChange={(e) => update(i, { amount: e.target.value.replace(/[^0-9.]/g, "") })}
