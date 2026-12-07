@@ -94,7 +94,9 @@ contract ArcEscrow is Ownable2Step, Pausable, ReentrancyGuard {
     uint8 public constant MAX_REVISIONS = 3; // change requests per milestone
     uint64 public constant DISPUTE_PERIOD = 14 days; // time the arbiter has to rule
     uint16 public constant EXPIRED_DISPUTE_BPS = 5_000; // freelancer's share when it runs out
-    uint256 public constant MAX_LETTER_BYTES = 4_000;
+    /// @notice Longest any one text kept or logged with a deal may be: title, description,
+    ///         milestone, link to the work, note, dispute reason, proposal letter.
+    uint256 public constant MAX_TEXT_BYTES = 4_000;
     uint256 public constant MAX_PROPOSALS = 100;
 
     // ─────────────────────────────── Storage ──────────────────────────────
@@ -162,6 +164,7 @@ contract ArcEscrow is Ownable2Step, Pausable, ReentrancyGuard {
     error InvalidMilestones();
     error InvalidReviewPeriod();
     error InvalidDeliveryPeriod();
+    error TextTooLong();
     error InvalidFee();
     error TokenNotAllowed();
     error ArbiterNotAllowed();
@@ -233,6 +236,8 @@ contract ArcEscrow is Ownable2Step, Pausable, ReentrancyGuard {
         if (deliveryPeriod < MIN_DELIVERY_PERIOD || deliveryPeriod > MAX_DELIVERY_PERIOD) {
             revert InvalidDeliveryPeriod();
         }
+        _checkText(title);
+        _checkText(description);
 
         address arb = arbiter == address(0) ? defaultArbiter : arbiter;
         if (arb != defaultArbiter && !allowedArbiters[arb]) revert ArbiterNotAllowed();
@@ -303,7 +308,7 @@ contract ArcEscrow is Ownable2Step, Pausable, ReentrancyGuard {
         if (msg.sender == d.client || msg.sender == d.arbiter) revert InvalidAddress();
         if (hasProposed[dealId][msg.sender]) revert AlreadyProposed();
         uint256 len = bytes(letter).length;
-        if (len == 0 || len > MAX_LETTER_BYTES) revert InvalidProposal();
+        if (len == 0 || len > MAX_TEXT_BYTES) revert InvalidProposal();
         Proposal[] storage ps = _proposals[dealId];
         if (ps.length >= MAX_PROPOSALS) revert TooManyProposals();
 
@@ -351,6 +356,7 @@ contract ArcEscrow is Ownable2Step, Pausable, ReentrancyGuard {
         if (d.status != DealStatus.Active) revert WrongDealStatus();
         Milestone storage m = _milestone(dealId, index);
         if (m.status != MilestoneStatus.Pending) revert WrongMilestoneStatus();
+        _checkText(deliverable);
         m.status = MilestoneStatus.Submitted;
         m.submittedAt = uint64(block.timestamp);
         m.deliverable = deliverable;
@@ -368,11 +374,12 @@ contract ArcEscrow is Ownable2Step, Pausable, ReentrancyGuard {
         if (m.status != MilestoneStatus.Submitted) revert WrongMilestoneStatus();
         if (_reviewOver(d, m)) revert ReviewPeriodOver();
         if (m.revisions >= MAX_REVISIONS) revert TooManyRevisions();
+        _checkText(note);
         m.revisions += 1;
         m.status = MilestoneStatus.Pending;
         m.submittedAt = 0;
         // The freelancer gets at least one more review period to redo the work, so a
-        // change request made near the deadline cannot be followed by a reclaim.
+        // change request made near the deadline cannot be followed at once by a reclaim.
         uint256 redoBy = block.timestamp + d.reviewPeriod;
         if (redoBy > _dueAt(d, m)) m.dueAt = uint64(redoBy);
         emit RevisionRequested(dealId, index, note);
@@ -417,7 +424,9 @@ contract ArcEscrow is Ownable2Step, Pausable, ReentrancyGuard {
 
     /// @notice Client takes back a milestone that was not delivered by its deadline.
     ///         A late delivery is still accepted for as long as the client has not
-    ///         done this; delivered work is never reclaimable.
+    ///         done this, and work waiting for review cannot be taken back. Work the
+    ///         client sent back for changes can, once the extra time that request
+    ///         gave the freelancer has run out.
     function reclaimMilestone(uint256 dealId, uint256 index) external nonReentrant exists(dealId) {
         Deal storage d = _deals[dealId];
         if (msg.sender != d.client) revert NotClient();
@@ -446,6 +455,7 @@ contract ArcEscrow is Ownable2Step, Pausable, ReentrancyGuard {
         if (msg.sender == d.client && m.status == MilestoneStatus.Submitted && _reviewOver(d, m)) {
             revert ReviewPeriodOver();
         }
+        _checkText(reason);
         m.status = MilestoneStatus.Disputed;
         m.disputedAt = uint64(block.timestamp);
         emit DisputeOpened(dealId, index, msg.sender, reason);
@@ -509,11 +519,19 @@ contract ArcEscrow is Ownable2Step, Pausable, ReentrancyGuard {
         Milestone[] storage ms = _milestones[dealId];
         for (uint256 i; i < n; ++i) {
             if (amounts[i] == 0) revert InvalidAmount();
+            _checkText(descriptions[i]);
             total += amounts[i];
             Milestone storage m = ms.push();
             m.amount = amounts[i];
             m.description = descriptions[i];
         }
+    }
+
+    /// @dev Keeps every deal cheap to read. Without a limit, one side could fill a deal
+    ///      with text until the other side's app can no longer load it, then wait out
+    ///      a deadline.
+    function _checkText(string calldata text) private pure {
+        if (bytes(text).length > MAX_TEXT_BYTES) revert TextTooLong();
     }
 
     function _proposal(uint256 dealId, uint256 index) private view returns (Proposal storage) {
@@ -677,8 +695,9 @@ contract ArcEscrow is Ownable2Step, Pausable, ReentrancyGuard {
     }
 
     /// @notice Ownership can be handed over (in two steps: the new owner has to accept)
-    ///         but not given up, which would leave nobody able to lift a pause or
-    ///         replace an arbiter.
+    ///         but not given up, which would leave nobody able to lift a pause or to
+    ///         name another arbiter for new deals. Nobody, the owner included, can
+    ///         change the arbiter of a deal that already exists.
     function renounceOwnership() public pure override {
         revert RenounceDisabled();
     }

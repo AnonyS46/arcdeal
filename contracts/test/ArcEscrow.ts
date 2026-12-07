@@ -228,6 +228,49 @@ describe("ArcEscrow", async () => {
     );
   });
 
+  it("no text kept with a deal may be longer than 4,000 bytes", async () => {
+    const limit = "x".repeat(4000);
+    const over = "x".repeat(4001);
+    const make = (title: string, description: string, milestone: string) =>
+      escrow.write.createDeal(
+        [freelancer.account.address, usdc.address, zeroAddress, 24n * HOUR, 30n * DAY, title, description, [milestone], [usd("100")]],
+        { account: client.account },
+      );
+
+    await viem.assertions.revertWithCustomError(make(over, "d", "m"), escrow, "TextTooLong");
+    await viem.assertions.revertWithCustomError(make("t", over, "m"), escrow, "TextTooLong");
+    await viem.assertions.revertWithCustomError(make("t", "d", over), escrow, "TextTooLong");
+    // The limit counts bytes, so accented text runs out sooner than plain text.
+    await viem.assertions.revertWithCustomError(make("t", "ệ".repeat(1334), "m"), escrow, "TextTooLong");
+
+    await make(limit, limit, limit);
+    const id = await escrow.read.dealCount();
+    await escrow.write.acceptDeal([id], { account: freelancer.account });
+
+    await viem.assertions.revertWithCustomError(
+      escrow.write.submitMilestone([id, 0n, over], { account: freelancer.account }),
+      escrow,
+      "TextTooLong",
+    );
+    await escrow.write.submitMilestone([id, 0n, limit], { account: freelancer.account });
+    await viem.assertions.revertWithCustomError(
+      escrow.write.requestRevision([id, 0n, over], { account: client.account }),
+      escrow,
+      "TextTooLong",
+    );
+    await viem.assertions.revertWithCustomError(
+      escrow.write.openDispute([id, 0n, over], { account: client.account }),
+      escrow,
+      "TextTooLong",
+    );
+    // A refused text changes nothing: the milestone is still waiting for review.
+    const [m] = await escrow.read.getMilestones([id]);
+    assert.equal(m.status, MS.Submitted);
+    assert.equal(m.revisions, 0);
+    assert.equal(m.deliverable.length, 4000);
+    await escrow.write.requestRevision([id, 0n, limit], { account: client.account });
+  });
+
   it("client can cancel before acceptance and gets a full refund", async () => {
     const before = await bal(client.account.address);
     const id = await createDeal();

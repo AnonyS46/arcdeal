@@ -186,6 +186,11 @@ export const escrowAbi = [
   },
   {
     "inputs": [],
+    "name": "TextTooLong",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "TokenNotAllowed",
     "type": "error"
   },
@@ -866,19 +871,6 @@ export const escrowAbi = [
   },
   {
     "inputs": [],
-    "name": "MAX_LETTER_BYTES",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
     "name": "MAX_MILESTONES",
     "outputs": [
       {
@@ -924,6 +916,19 @@ export const escrowAbi = [
         "internalType": "uint8",
         "name": "",
         "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "MAX_TEXT_BYTES",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
       }
     ],
     "stateMutability": "view",
