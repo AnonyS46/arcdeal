@@ -32,5 +32,10 @@
     "eslint-config-next": "16.5.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
+  },
+  "overrides": {
+    "cuer": {
+      "qr": "0.5.5"
+    }
   }
 }
