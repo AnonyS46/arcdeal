@@ -123,7 +123,7 @@ Token giả có hàm `setBlocked(address, bool)` ai cũng gọi được, dùng 
    ```bash
    cd contracts && npm run deploy:arcTestnet
    ```
-   Nếu dùng keystore, lệnh này hỏi mật khẩu keystore, nên phải chạy trong terminal có người gõ. RPC của testnet đã có sẵn giá trị mặc định (`https://rpc.testnet.arc.io`), muốn đổi thì đặt `ARC_TESTNET_RPC_URL`. Script tự ghi địa chỉ contract vào `web/src/config/deployments.json` (key `5042002`).
+   Nếu dùng keystore, lệnh này hỏi mật khẩu keystore, nên phải chạy trong terminal có người gõ. RPC của testnet đã có sẵn giá trị mặc định (`https://rpc.blockdaemon.testnet.arc.io`; `rpc.testnet.arc.io` không còn nhận giao dịch), muốn đổi thì đặt `ARC_TESTNET_RPC_URL`. Script tự ghi địa chỉ contract vào `web/src/config/deployments.json` (key `5042002`).
    Lệnh này deploy cả ArcEscrow, ArcProfiles và ArcReviews. Nếu ArcEscrow đã có sẵn trên testnet và chỉ cần thêm hồ sơ và đánh giá (giữ nguyên các deal), chạy:
    ```bash
    cd contracts && npm run deploy-social:arcTestnet
@@ -134,7 +134,7 @@ Token giả có hàm `setBlocked(address, bool)` ai cũng gọi được, dùng 
    cd web && npm run dev
    ```
 
-Muốn kết nối MetaMask hoặc Rabby: RainbowKit sẽ tự thêm mạng Arc Testnet (chainId `5042002`, RPC `https://rpc.testnet.arc.io`). Client cần có USDC/EURC test trên Arc để tạo deal.
+Muốn kết nối MetaMask hoặc Rabby: RainbowKit sẽ tự thêm mạng Arc Testnet (chainId `5042002`, RPC `https://rpc.blockdaemon.testnet.arc.io`). Client cần có USDC/EURC test trên Arc để tạo deal.
 
 **Nên thử trên testnet: ví bị chặn.** Arc Testnet có sẵn một địa chỉ bị chặn để thử, `0x70997970C51812dc3A010C7d01b50e0d17dc79C8` ([tài liệu Arc](https://docs.arc.io/arc/references/contract-addresses#test-addresses-for-restricted-transfer-behavior)). Việc này cần một bản deploy riêng chỉ để thử, làm trước bản dùng thật:
 

@@ -25,8 +25,9 @@ export default defineConfig({
       type: "http",
       chainType: "l1",
       chainId: 5042002,
-      // The public endpoint is the default, so a testnet deploy needs only the deployer key.
-      url: configVariable("ARC_TESTNET_RPC_URL", { default: "https://rpc.testnet.arc.io" }),
+      // rpc.testnet.arc.io no longer accepts transactions (eth_sendRawTransaction -> "method not supported"),
+      // so the default is Blockdaemon's endpoint from https://docs.arc.io/arc/references/rpc-endpoints.
+      url: configVariable("ARC_TESTNET_RPC_URL", { default: "https://rpc.blockdaemon.testnet.arc.io" }),
       accounts: [configVariable("ARC_DEPLOYER_PRIVATE_KEY")],
     },
     // Arc Mainnet — only when you are ready to use real USDC
