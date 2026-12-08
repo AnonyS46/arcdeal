@@ -12,7 +12,8 @@
     "deploy:local": "hardhat run scripts/deploy.ts --network localhost",
     "deploy:arcTestnet": "hardhat run scripts/deploy.ts --network arcTestnet",
     "deploy-social:arcTestnet": "hardhat run scripts/deploy-social.ts --network arcTestnet",
-    "export-abi": "hardhat build && node scripts/export-abi.cjs"
+    "export-abi": "hardhat build && node scripts/export-abi.cjs",
+    "seed:arcTestnet": "hardhat run scripts/seed-testnet.ts --network arcTestnetClient"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox-viem": "^5.0.7",

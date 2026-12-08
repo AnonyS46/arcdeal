@@ -129,6 +129,13 @@ Token giả có hàm `setBlocked(address, bool)` ai cũng gọi được, dùng 
    cd contracts && npm run deploy-social:arcTestnet
    ```
    Script đọc địa chỉ ArcEscrow trong `deployments.json` rồi ghi thêm hai địa chỉ mới vào đó. Khi một mạng chưa có hai hợp đồng này, web vẫn chạy và chỉ ẩn phần hồ sơ, đánh giá.
+
+   Muốn bảng việc trên testnet có sẵn job mẫu: dùng một ví khác ví deployer (deployer là người phân xử mặc định, hợp đồng không cho người phân xử tự đăng job). Lấy USDC test cho ví đó ở `faucet.circle.com`, lưu khoá vào keystore rồi chạy:
+   ```bash
+   cd contracts && npx hardhat keystore set ARC_SEED_CLIENT_PRIVATE_KEY
+   npm run seed:arcTestnet
+   ```
+   Ví đó đăng 16 job mẫu (trong `scripts/demo-jobs.mjs`) dưới hồ sơ "Hanoi Bean Co.". Ngân sách mỗi job bị khoá trong escrow nên được thu nhỏ cho vừa số dư (giữ lại 1 USDC trả gas). Job nào ví đã đăng thì bỏ qua, nên nạp thêm rồi chạy lại cũng không bị trùng.
 5. Chạy web với testnet (đây là mặc định):
    ```bash
    cd web && npm run dev

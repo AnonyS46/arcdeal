@@ -30,6 +30,15 @@ export default defineConfig({
       url: configVariable("ARC_TESTNET_RPC_URL", { default: "https://rpc.blockdaemon.testnet.arc.io" }),
       accounts: [configVariable("ARC_DEPLOYER_PRIVATE_KEY")],
     },
+    // Arc Testnet, signing as the demo client that posts sample jobs (scripts/seed-testnet.ts).
+    // A separate wallet from the deployer, who is the default arbiter and cannot post jobs.
+    arcTestnetClient: {
+      type: "http",
+      chainType: "l1",
+      chainId: 5042002,
+      url: configVariable("ARC_TESTNET_RPC_URL", { default: "https://rpc.blockdaemon.testnet.arc.io" }),
+      accounts: [configVariable("ARC_SEED_CLIENT_PRIVATE_KEY")],
+    },
     // Arc Mainnet — only when you are ready to use real USDC
     arcMainnet: {
       type: "http",

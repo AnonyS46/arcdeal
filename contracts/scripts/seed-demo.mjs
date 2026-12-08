@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import { createPublicClient, createWalletClient, http, parseAbi, parseUnits, zeroAddress, maxUint256 } from "viem";
 import { hardhat } from "viem/chains";
+import { JOBS } from "./demo-jobs.mjs";
 
 const ROOT = new URL("../../", import.meta.url);
 const dep = JSON.parse(readFileSync(new URL("web/src/config/deployments.json", ROOT), "utf8"))["31337"];
@@ -28,26 +29,6 @@ async function send(from, args) {
   const r = await pub.waitForTransactionReceipt({ hash });
   if (r.status !== "success") throw new Error(`reverted: ${args.functionName}`);
 }
-
-// [title, description, category, level, skills, token, [milestone, amount][], deliverDays, reviewDays, ageHours]
-const JOBS = [
-  ["Landing page for a coffee roaster", "One-page site with a menu, opening hours and a contact form. Copy and photos are ready.", 1, 0, "Figma, Webflow, UI design", "USDC", [["Design in Figma", 120], ["Built page", 180]], 14, 3, 2],
-  ["Audit a small ERC-20 vesting contract", "About 250 lines of Solidity. Looking for a written report with severity ratings and fixes.", 7, 2, "Solidity, Security audit, Foundry", "USDC", [["Report draft", 900], ["Final report after fixes", 600]], 21, 3, 5],
-  ["Translate app strings English to Vietnamese", "Around 1,200 short strings in a JSON file. Natural, friendly tone for a finance app.", 2, 1, "Vietnamese, Translation, Localization", "USDC", [["All strings translated", 140]], 7, 1, 9],
-  ["React dashboard for a delivery startup", "Five screens with charts and a data table, wired to an existing REST API.", 0, 2, "React, TypeScript, Tailwind, Charts", "USDC", [["Layout and navigation", 400], ["Charts and table", 600], ["API wiring and tests", 500]], 60, 3, 20],
-  ["Monthly bookkeeping for a two-person studio", "Reconcile bank and card statements, categorise expenses, send a short summary each month.", 8, 1, "Bookkeeping, Xero, Excel", "EURC", [["January books", 150], ["February books", 150], ["March books", 150]], 90, 7, 30],
-  ["Logo and brand colours for a yoga studio", "Calm, warm, not too spiritual. Need a logo, a small colour palette and two font picks.", 1, 0, "Logo design, Branding, Illustrator", "EURC", [["Three logo routes", 90], ["Final logo and palette", 110]], 14, 3, 46],
-  ["Write 4 blog posts about stablecoin payments", "Plain-language posts for small business owners, about 1,000 words each, with sources.", 2, 1, "Copywriting, SEO, Fintech", "USDC", [["Posts 1 and 2", 160], ["Posts 3 and 4", 160]], 30, 3, 60],
-  ["Edit a 3-minute product video", "Raw footage and voice-over provided. Add captions, music and simple motion titles.", 5, 1, "Premiere Pro, After Effects, Captions", "USDC", [["First cut", 150], ["Final with captions", 100]], 10, 3, 80],
-  ["Clean and label a customer survey dataset", "About 4,000 rows from a survey. Remove duplicates, fix free-text answers, tag themes.", 6, 0, "Python, Pandas, Data cleaning", "USDC", [["Clean dataset", 70], ["Theme tags and short notes", 50]], 7, 2, 110],
-  ["Customer support inbox, 20 hours a week", "Answer email and chat for an online shop in English and Vietnamese. Help docs are ready.", 4, 0, "Customer support, Zendesk, Vietnamese", "USDC", [["Week 1", 120], ["Week 2", 120], ["Week 3", 120], ["Week 4", 120]], 30, 2, 150],
-  ["Review a freelance services contract", "Two-page agreement between an agency and freelancers. Flag risks and suggest wording.", 9, 2, "Contract law, Freelance agreements", "EURC", [["Marked-up contract with notes", 260]], 7, 3, 200],
-  ["Growth plan for a new mobile game", "A 90-day plan with channels, budget split and the first three experiments to run.", 3, 1, "Growth marketing, Paid ads, Analytics", "USDC", [["Plan document", 350], ["Experiment setup", 250]], 30, 3, 260],
-  ["Fine-tune a small text classifier", "Classify support tickets into 12 topics. 8,000 labelled examples ready. Need training code and a short report.", 6, 2, "Python, PyTorch, NLP, Machine learning", "USDC", [["Baseline and data split", 500], ["Tuned model and report", 900]], 45, 5, 340],
-  ["Wiring diagram for a small solar setup", "Off-grid cabin: four panels, a charge controller and two batteries. Need a clear diagram and parts list.", 10, 1, "Electrical engineering, Solar, AutoCAD", "EURC", [["Diagram and parts list", 180]], 10, 3, 420],
-  ["Build a Telegram bot that posts job alerts", "Watch a public API for new jobs and post them to a channel with filters per keyword.", 0, 0, "Node.js, Telegram API, Bots", "USDC", [["Working bot", 60]], 5, 1, 600],
-  ["Voice-over for a 60-second explainer", "Warm, clear female or male voice in English. Script is final, about 150 words.", 5, 0, "Voice-over, Audio editing", "USDC", [["Recorded and edited audio", 45]], 5, 2, 820],
-];
 
 // Two freelancers apply to some jobs: [job index, who, letter].
 const APPLY = [
