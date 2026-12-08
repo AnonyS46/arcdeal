@@ -135,7 +135,7 @@ Token giả có hàm `setBlocked(address, bool)` ai cũng gọi được, dùng 
    cd contracts && npx hardhat keystore set ARC_SEED_CLIENT_PRIVATE_KEY
    npm run seed:arcTestnet
    ```
-   Ví đó đăng 16 job mẫu (trong `scripts/demo-jobs.mjs`) dưới hồ sơ "Hanoi Bean Co.". Ngân sách mỗi job bị khoá trong escrow nên được thu nhỏ cho vừa số dư (giữ lại 1 USDC trả gas). Job nào ví đã đăng thì bỏ qua, nên nạp thêm rồi chạy lại cũng không bị trùng.
+   Ví đó đăng 16 job mẫu (trong `scripts/demo-jobs.mjs`) dưới hồ sơ "Hanoi Bean Co.". Ngân sách mỗi job bị khoá trong escrow nên được thu nhỏ cho vừa số dư (giữ lại khoảng 0,15 USDC mỗi giao dịch để trả gas, vì trên Arc gas cũng trả bằng USDC). Job nào ví đã đăng thì bỏ qua, nên nạp thêm rồi chạy lại cũng không bị trùng.
 5. Chạy web với testnet (đây là mặc định):
    ```bash
    cd web && npm run dev

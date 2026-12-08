@@ -5,7 +5,7 @@
 // a deal whose client is also its arbiter.
 //
 // Every job locks its budget in the escrow, so budgets are scaled down to fit the wallet's
-// testnet balance (1 USDC is kept back for gas). Jobs whose title this wallet already posted are
+// testnet balance (about 0.15 USDC per transaction is kept back for gas). Jobs whose title this wallet already posted are
 // skipped, so it is safe to run again after topping up at https://faucet.circle.com.
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -25,7 +25,9 @@ const erc20 = parseAbi([
   "function allowance(address, address) view returns (uint256)",
   "function approve(address, uint256) returns (bool)",
 ]);
-const GAS_RESERVE = parseUnits("1", 6);
+// USDC is also Arc's gas token. A seed transaction costs about 0.07 USDC, so keep 0.15 per transaction plus 0.5.
+const GAS_PER_TX = parseUnits("0.15", 6);
+const GAS_BASE = parseUnits("0.5", 6);
 const CENT = 10_000n; // 0.01 in 6-decimal units
 const DAY = 86_400n;
 
@@ -78,7 +80,9 @@ if (todo.length === 0) {
 
 const full = { USDC: 0n, EURC: 0n };
 for (const { job, token } of todo) for (const [, amount] of job[6]) full[token] += parseUnits(String(amount), 6);
-const spendable = { USDC: balance.USDC > GAS_RESERVE ? balance.USDC - GAS_RESERVE : 0n, EURC: balance.EURC };
+// One createDeal per job, up to two approvals and a profile update.
+const gasReserve = GAS_BASE + GAS_PER_TX * BigInt(todo.length + 3);
+const spendable = { USDC: balance.USDC > gasReserve ? balance.USDC - gasReserve : 0n, EURC: balance.EURC };
 
 // One scale per token, in parts per million, never above 1.
 const scale = (t: "USDC" | "EURC") => (full[t] === 0n ? 0n : full[t] <= spendable[t] ? 1_000_000n : (spendable[t] * 1_000_000n) / full[t]);
